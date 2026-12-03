@@ -11,6 +11,15 @@ comparison (single-track runs).
 
 ## Install
 
+From PyPI, into an environment with Python 3.10 to 3.12:
+
+```bash
+pip install "diffgrammar[view]"            # the pipeline and the viewer
+pip install "diffgrammar[view,grelu]"      # also gReLU model-zoo models
+```
+
+For the tutorials and the tests, clone the repository and create its environment:
+
 ```bash
 git clone https://github.com/sasselab/diffgrammar.git
 cd diffgrammar
@@ -22,8 +31,8 @@ python -m ipykernel install --user --name diffgrammar --display-name diffgrammar
 This one environment runs the whole pipeline, the viewer, the tests and the tutorials, gReLU models included. It
 installs the CUDA 12.8 build of torch; on a machine without a GPU, change `cu128` to `cpu` in `environment.yml`.
 
-To install into an environment you already have: `pip install -e ".[view]"`, adding `grelu` for gReLU model-zoo
-models and `notebooks` for the tutorials. diffgrammar pins `numpy<2`, `pandas<3` and `pyarrow<20`.
+To install the clone into an environment you already have: `pip install -e ".[view]"`, adding `grelu` for gReLU
+model-zoo models and `notebooks` for the tutorials. diffgrammar pins `numpy<2`, `pandas<3` and `pyarrow<20`.
 
 **A model with its own environment.** Only two steps run the model, `attribute` and `marginalize`; the rest need only
 diffgrammar. When a model needs packages that conflict with diffgrammar's pins, add diffgrammar to the model's
