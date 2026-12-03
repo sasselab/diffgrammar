@@ -14,6 +14,9 @@ Command line: one subcommand per step, each reading the run config.
 `pipeline` attributes when the config has [attribute] and the attributions are not finished yet, and
 marginalizes when it has [marginalize]. A run is one directory (run.out_dir); every step appends what it
 did to run.json there.
+
+With [attribute] tracks (single-track runs), every command runs once per track, each in <out_dir>/<track> with
+its own config.toml there; `--track NAME` picks one. `view` and `export` open one track's run.
 """
 from __future__ import annotations
 
@@ -50,11 +53,16 @@ def step_seqlets(cfg, max_regions=None, force=False):
     src = make_source(acfg)
     contrasts = [Contrast.from_config(n, c, src.tracks) for n, c in cfg['contrasts'].items()]
     for c in contrasts:
-        log(f'contrast {c.name}: {c.label_b} ({len(c.b)} tracks) - {c.label_a} ({len(c.a)} tracks)')
+        log(f'contrast {c.name}: ' + (f'{c.label_b} alone ({len(c.b)} tracks), no comparison' if c.single else
+                                      f'{c.label_b} ({len(c.b)} tracks) - {c.label_a} ({len(c.a)} tracks)'))
     s = CAL.requested(cfg['seqlets'])            # "auto" is calibrated again on every run of the step
     CAL.check(s)
     tracks = check_tracks(s['tracks'])
-    log(f'tracks: {", ".join(tracks)} (a, b: each condition; diff: their difference)')
+    if all(c.single for c in contrasts):
+        tracks = ['b']
+        log('tracks: b (one condition: its own attribution)')
+    else:
+        log(f'tracks: {", ".join(tracks)} (a, b: each condition; diff: their difference)')
     surv = CAL.survey(src.regions(), contrasts, budget=s['budget'], tracks=tracks)
     if surv.empty:
         sys.exit(_no_records(cfg, src, contrasts, s['budget'], max_regions))
@@ -139,15 +147,18 @@ def _log_thresholds(settings: dict, surv, cfg, max_regions=None) -> None:
     p = settings
     auto = CAL.is_auto
     asked = set(surv['track'])
-    gated = bool(asked & {'a', 'b'})
-    on = 'the differential' if p['pct_calibrated_on'] == 'diff' else 'the condition tracks (no diff track was asked for)'
+    contrasts = cfg.get('contrasts', {})
+    single = bool(contrasts) and all('a' not in c and 'a_prefixes' not in c for c in contrasts.values())
+    gated = bool(asked & {'a', 'b'}) and not single                # a single-track run has no weaker condition to gate
+    on = ('the track' if single else 'the differential' if p['pct_calibrated_on'] == 'diff' else
+          'the condition tracks (no diff track was asked for)')
     pct = f"pct {p['pct']:.4g}" + (
         f" (auto: the share of each record's budget at which {p['coverage']:.0%} of the regions still have a position "
         f"above the cut on {on}; {_interval(p['pct_interval'], p['n_pct_records'], 1 - p['coverage'])})"
         if auto(p['pct_requested']) else ' (config)')
     called = _called(asked)
     floor = f"min_track_budget {p['min_track_budget']:.4g}" + (
-        ' (not applied: no condition track asked for)' if not gated else
+        (' (not applied: one condition)' if single else ' (not applied: no condition track asked for)') if not gated else
         f" (auto: the {p['floor_percentile']:g}th percentile of the regions' stronger condition budget, "
         f"{_interval(p['min_track_budget_interval'], p['n_floor_regions'], p['floor_percentile'] / 100)}; a condition "
         f"track below it is not called on, except {called})"
@@ -313,6 +324,10 @@ def _cluster_report(cfg, meta, thr, ids, logos, hits, contrasts, clusters=None, 
     from . import plotting as P
     from . import summaries as S
     from .cluster import compute_distance_matrix
+    c0 = contrasts[0]
+    single = not c0.get('a')
+    if single:                       # one condition: its seqlets by direction, and their own contribution
+        meta = meta.assign(mot_max_a=np.nan, mot_max_b=meta['mot_max'])
     if not {'mot_max_a', 'mot_max_b'} <= set(meta.columns):
         log('cluster report skipped: rerun `seqlets` to store each condition\'s contribution (mot_max_a, mot_max_b)')
         return None
@@ -332,11 +347,11 @@ def _cluster_report(cfg, meta, thr, ids, logos, hits, contrasts, clusters=None, 
         else:
             order += list(grp)
     names = {c: f"cl{c}\n{hits[c][0]['tf']}" if hits.get(c) else f'cl{c}' for c in order}
-    c0 = contrasts[0]
+    la, lb = (f"lowers {c0['label_b']}", f"raises {c0['label_b']}") if single else (c0['label_a'], c0['label_b'])
     return P.plot_cluster_report(meta, order, logo_of, names, sets, [c['name'] for c in contrasts],
                                  thr.groupby(['set_name', 'contrast'])['coord'].nunique().to_dict(),
                                  set_labels=r.get('set_labels', {}), color_a=r.get('color_a', P.DEFAULT_A),
-                                 color_b=r.get('color_b', P.DEFAULT_B), label_a=c0['label_a'], label_b=c0['label_b'],
+                                 color_b=r.get('color_b', P.DEFAULT_B), label_a=la, label_b=lb,
                                  split=len(in_b), targets=targets, target_ref=target_ref, target_label=target_label)
 
 
@@ -579,16 +594,53 @@ def main(argv=None):
     p.add_argument('--out', default=None, help='default: export_<run name> beside the config')
     p.add_argument('--n-regions', type=int, default=20, help='regions with attributions per motif and set')
     p.add_argument('--n-motifs', type=int, default=5, help='motifs per set whose regions keep their attributions')
+    for p in sub.choices.values():
+        p.add_argument('--track', default=None, help='with [attribute] tracks: this track only (default: every track; '
+                                                     'view and export need one when there are several)')
     a = ap.parse_args(argv)
+    if C.tracks_of(C.load(a.config) if Path(a.config).is_file() else {}):
+        return _per_track(a)
+    if a.track:
+        sys.exit(f'--track needs a config with [attribute] tracks; {a.config} has none')
     if a.cmd == 'view':
         return view(a.config, a.port)
     if a.cmd == 'export':
         from . import export
         export.run(C.load(a.config), a.out, a.n_regions, a.n_motifs, log=log)
         return 0
+    _run_step(a, C.load(a.config))
+
+
+def _per_track(a):
+    """A command on a single-track config: once per track (or the one --track names), each in its own run folder."""
+    cfg = C.load(a.config)
+    tracks = C.tracks_of(cfg)
+    if a.track and a.track not in tracks:
+        sys.exit(f'--track {a.track}: not one of [attribute] tracks {tracks}')
+    if a.cmd in ('view', 'export'):
+        if not a.track and len(tracks) > 1:
+            sys.exit(f'{a.config} has one run per track: name one with --track ({", ".join(tracks)}), '
+                     f'or open its run config directly ({Path(C.for_track(cfg, tracks[0])["_path"])})')
+        tcfg = C.for_track(cfg, a.track or tracks[0])
+        if not Path(tcfg['_path']).is_file():
+            sys.exit(f"no run of track {a.track or tracks[0]} at {tcfg['run']['out_dir']}: run the pipeline first")
+        if a.cmd == 'view':
+            return view(tcfg['_path'], a.port)
+        from . import export
+        export.run(C.load(tcfg['_path']), a.out, a.n_regions, a.n_motifs, log=log)
+        return 0
+    for t in [a.track] if a.track else tracks:
+        tcfg = C.for_track(cfg, t)
+        log(f'== track {t}: {tcfg["run"]["out_dir"]}')
+        C.write_track_config(tcfg)
+        _run_step(a, C.load(tcfg['_path']))
+    return 0
+
+
+def _run_step(a, cfg):
+    """One step command (not view or export) on one run's config."""
     import matplotlib
     matplotlib.use('Agg')               # the command line only writes files; notebooks keep their backend
-    cfg = C.load(a.config)
     if a.cmd == 'pipeline':
         pipeline(cfg, a.max_regions, a.force)
     elif a.cmd == 'attribute':

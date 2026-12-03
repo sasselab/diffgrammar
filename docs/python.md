@@ -16,6 +16,16 @@ an.cooperativity_summary()
 
 `Analysis` reads a finished run lazily, so a new session can tabulate and plot it without recomputing anything.
 
+A single-track config (`[attribute] tracks`) holds one run per track: `Analysis.per_track(config)` returns them as a
+dict, track to `Analysis`, each with its own folder. `an.single` is true for such a run, and `an.directions` names the
+two signs: `('stronger in A', 'stronger in B')` in a comparison, `('lowers X', 'raises X')` for one track.
+
+```python
+runs = Analysis.per_track('config.toml', predictor=pred)
+for track, an in runs.items():
+    an.run_pipeline()
+```
+
 | | Methods |
 |---|---|
 | Run a step | `run_pipeline`, `run_attribute`, `run_seqlets`, `run_cluster`, `run_families`, `run_report`, `run_marginalize` |

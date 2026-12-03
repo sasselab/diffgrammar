@@ -57,6 +57,8 @@ def seqlet_meta(an: Analysis) -> pd.DataFrame:
         meta = meta[meta['contrast'] == an.contrast.name]
         if has(an, 'families/cluster_families.csv'):
             meta = meta.merge(an.families[['cluster', 'tf', 'group', 'subfamily']], on='cluster', how='left')
+        if an.single:                # one condition: a seqlet's own contribution is that condition's
+            meta = meta.assign(mot_max_a=np.nan, mot_max_b=meta['mot_max'])
         return meta.reset_index(drop=True)
     return an._get('view/meta', load)
 
@@ -174,6 +176,8 @@ def group_report_table(an: Analysis, level: str, key: str) -> pd.DataFrame:
         from matplotlib.cbook import boxplot_stats
         from ..cluster import compute_distance_matrix
         meta = an.seqlets.meta
+        if an.single:                # one condition: a seqlet's own contribution is that condition's
+            meta = meta.assign(mot_max_a=np.nan, mot_max_b=meta['mot_max'])
         t = group_table(an, level)
         rows = t[t['key'] == key] if len(t) else t
         if rows.empty or not {'mot_max_a', 'mot_max_b'} <= set(meta.columns):
@@ -213,6 +217,9 @@ def group_report_table(an: Analysis, level: str, key: str) -> pd.DataFrame:
                     row.update(box('g_', X.target_values(de, links, g['coord'].unique())))
                 out.append(row)
         out = pd.DataFrame(out)
+        for col in (f'{p}{k}' for p in ('a_', 'b_') for k in ('whislo', 'q1', 'med', 'q3', 'whishi')):
+            if col not in out:       # no seqlet with that condition's value (a single-track run has no A)
+                out[col] = np.nan
         attributed = an.thresholds.groupby(['set_name', 'contrast'])['coord'].nunique()
         ref = {}
         if genes:
@@ -1795,7 +1802,8 @@ def offset_grids(an: Analysis, sigma: Optional[float] = None, value: str = 'coop
                 return (lambda m: (-m, m))(float(np.nanpercentile(v.abs(), vmax_pct)) or 1.0)
             lo, hi = (float(x) for x in np.nanpercentile(v, [100 - vmax_pct, vmax_pct]))
             return (lo, hi) if hi > lo else (lo, lo + 1.0)
-        return out, {**dict.fromkeys(conds[:2], lim(conds[:2])), **dict.fromkeys(conds[2:], lim(conds[2:]))}
+        diff = dict.fromkeys(conds[2:], lim(conds[2:])) if conds[2:] else {}     # none in a single-track run
+        return out, {**dict.fromkeys(conds[:2], lim(conds[:2])), **diff}
     return an._get(('view/offsets', sigma, value, vmax_pct), load)
 
 

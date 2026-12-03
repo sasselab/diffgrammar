@@ -143,6 +143,13 @@ def measured_predicted(an: Analysis):
     return an.plot_measured_predicted()
 
 
+def selection_scatter(an: Analysis):
+    """The attribute step's candidates, measured against predicted (Analysis.plot_region_selection); None without them."""
+    if 'attribute' not in an.cfg:
+        return None
+    return an.plot_region_selection()
+
+
 def seqlet_threshold(an: Analysis):
     return an.plot_seqlet_threshold()
 

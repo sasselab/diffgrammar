@@ -183,18 +183,22 @@ def region_panel(coord: str, highlight=None, scan: bool = False):
                  'and a seqlet can have no match there. Hover a mark for the matrix, strand, score and p.')
     else:
         extra = f' Motifs by scanning the sequence: {note}' if note else ''
-    st.caption(f'Each base at its contribution in {an.label_a}, in {an.label_b} and in their difference by size: up where '
-               f'the base contributes more in {an.label_b}, down where more in {an.label_a}, whatever its sign (so a base '
-               f'repressing in both, more in {an.label_a}, points down). Bars zoomed out, the bases as letters zoomed in. Wheel, + and − or a double click zoom, drag moves, hover reads the numbers. '
-               'Seqlets along the top in their subfamily’s colour (the Colour menu switches to family, cluster or '
-               'the condition they are stronger in) and shaded down the tracks' +
+    st.caption((f'Each base at its contribution to {an.label_b}: up where it raises the signal, down where it lowers it. '
+                if an.single else
+                f'Each base at its contribution in {an.label_a}, in {an.label_b} and in their difference by size: up where '
+                f'the base contributes more in {an.label_b}, down where more in {an.label_a}, whatever its sign (so a base '
+                f'repressing in both, more in {an.label_a}, points down). ') +
+               'Bars zoomed out, the bases as letters zoomed in. Wheel, + and − or a double click zoom, drag moves, hover reads the numbers. '
+               'Seqlets along the top in their subfamily’s colour (the Colour menu switches to family, cluster or ' +
+               ('the direction they act in' if an.single else 'the condition they are stronger in') +
+               ') and shaded down the tracks' +
                (', those of the chosen cluster in gold' if highlight is not None else '') +
                '; the cut dotted on the difference.' + extra)
     n = len(ex.seqlets)
     if n and st.toggle(f"Its {n} seqlet{'s' * (n != 1)} as a table, with their logos", key=f'seqlet_table_{coord}'):
         t = pd.DataFrame(ex.seqlets).assign(motif=lambda d: V.motif_names(d))
-        cols = [c for c in ('motif', 'cluster', 'subfamily', 'start', 'end', 'seq', 'sign', 'mot_max', 'mot_max_a',
-                            'mot_max_b') if c in t]
+        cols = [c for c in ('motif', 'cluster', 'subfamily', 'start', 'end', 'seq', 'sign', 'mot_max') +
+                (() if an.single else ('mot_max_a', 'mot_max_b')) if c in t]
         st.dataframe(t[cols].rename(columns={'mot_max_a': f'{an.label_a} contribution',
                                              'mot_max_b': f'{an.label_b} contribution'}),
                      hide_index=True, column_config={c: st.column_config.NumberColumn(format='%.3f')
@@ -427,14 +431,16 @@ def group_chart(g: pd.DataFrame, picked=None):
     xs_n = alt.Scale(domain=[0, float((tot / room).max()) or 1.0], nice=False, zero=True)
     g = g.assign(tot=tot, n_eq=n_eq, b0=g['row'] - 0.3, b1=g['row'] + 0.3, ya=g['row'] - 0.17, yb=g['row'] + 0.17)
     EQUAL = 'equal in both'
-    bars = pd.concat([g.assign(who=an.label_a, x0=0, x1=g['n_a']), g.assign(who=EQUAL, x0=g['n_a'], x1=g['n_a'] + g['n_eq']),
-                      g.assign(who=an.label_b, x0=g['n_a'] + g['n_eq'], x1=g['tot'])])
-    cscale = alt.Scale(domain=[an.label_a, EQUAL, an.label_b], range=[ca, '#b0b0b0', cb])
-    ntips = tip0 + [alt.Tooltip('cls:N', title='set'), alt.Tooltip('n_a:Q', title=f'stronger in {an.label_a}'),
-                    alt.Tooltip('n_eq:Q', title=EQUAL), alt.Tooltip('n_b:Q', title=f'stronger in {an.label_b}')]
+    neg, pos = an.directions             # stronger in A / in B, or lowers / raises the one condition
+    bars = pd.concat([g.assign(who=neg, x0=0, x1=g['n_a']), g.assign(who=EQUAL, x0=g['n_a'], x1=g['n_a'] + g['n_eq']),
+                      g.assign(who=pos, x0=g['n_a'] + g['n_eq'], x1=g['tot'])])
+    cscale = alt.Scale(domain=[neg, EQUAL, pos], range=[ca, '#b0b0b0', cb])
+    ntips = tip0 + [alt.Tooltip('cls:N', title='set'), alt.Tooltip('n_a:Q', title=neg),
+                    alt.Tooltip('n_eq:Q', title=EQUAL), alt.Tooltip('n_b:Q', title=pos)]
 
     boxes = pd.concat([g.assign(cond=c, yc=g['row'] + off, **{k: g[f'{p}{k}'] for k in ('whislo', 'q1', 'med', 'q3', 'whishi', 'n')})
-                       for c, p, off in ((an.label_a, 'a_', -0.17), (an.label_b, 'b_', 0.17))])
+                       for c, p, off in ((an.label_a, 'a_', -0.17), (an.label_b, 'b_', 0.17))
+                       if f'{p}whislo' in g])    # a single-track run has B's boxes only
     boxes = boxes[boxes['n'] > 0].assign(lo=lambda d: d['yc'] - 0.12, hi=lambda d: d['yc'] + 0.12)
     lo, hi = min(0.0, float(boxes['whislo'].min())), max(0.0, float(boxes['whishi'].max()))
     xs_c = alt.Scale(domain=[lo - 0.05 * (hi - lo), hi + 0.05 * (hi - lo)], nice=False, zero=False)
@@ -581,9 +587,10 @@ def families_page():
         with st.container(height=BOX_PX, key='family_list'):
             st.altair_chart(chart, key=f'groups_{level}', on_select='rerun', selection_mode='row', width='content')
         st.caption(f"Regions: those with a seqlet in one of its clusters, every cluster counted; bars: the share of each "
-                   f"class's {t.attrs['denominator']} regions. Logo: its largest cluster. TF RNA-seq: its candidate TFs' log2 "
-                   f'fold change {an.label_b} / {an.label_a}, named and coloured where padj < 0.05; hover a dot for its '
-                   'numbers. Click a row or its box to see all its clusters; Show data, top right of the list, gives the '
+                   f"class's {t.attrs['denominator']} regions. Logo: its largest cluster. " +
+                   (f"TF RNA-seq: its candidate TFs' log2 fold change {an.label_b} / {an.label_a}, named and coloured where "
+                    'padj < 0.05; hover a dot for its numbers. ' if expr else '') +
+                   'Click a row or its box to see all its clusters; Show data, top right of the list, gives the '
                    'numbers as a table to download.')
     picked = st.session_state.get(f'groups_{level}', {}).get('selection', {}).get('row', [])
     hit = t[t['key'] == picked[0].get('key')] if picked else t.iloc[0:0]
@@ -1785,8 +1792,9 @@ def spacing_view(a: str, p: str, pairs: list):
                       legend=alt.Legend(orient='bottom'))
     tips = ['name:N', 'spacing:Q', alt.Tooltip('cooperativity:Q', format='.3f'),
             alt.Tooltip('cooperativity_sem:Q', title='SEM', format='.3f')]
+    share = f'{conds[0]} and {conds[1]} share a scale. ' if len(conds) > 1 else ''
     st.markdown(f'**Cooperativity against spacing**{V.coop_space(an)}: mean over backgrounds, band ± SEM. '
-                f'{conds[0]} and {conds[1]} share a scale. Drag to pan, scroll to zoom.')
+                f'{share}Drag to pan, scroll to zoom.')
     for col, cs in zip(st.columns(len(conds)), conds):
         d = t[t['condition'] == cs]
         same = conds[:2] if cs in conds[:2] else [cs]
@@ -1802,8 +1810,8 @@ def spacing_view(a: str, p: str, pairs: list):
 
     terms = V.spacing_terms(an, a, p)
     st.markdown(f'**Predicted signal, {a} + {p}**{V.coop_space(an)}: both motifs, the additive expectation, each '
-                f'motif alone and the background without either. {conds[0]} and {conds[1]} share a scale, the '
-                'difference has its own.')
+                f'motif alone and the background without either.' +
+                (f' {conds[0]} and {conds[1]} share a scale, the difference has its own.' if len(conds) > 1 else ''))
     names = list(TERM_STYLE)
     for col, cs in zip(st.columns(len(conds)), conds):
         same = conds[:2] if cs in conds[:2] else [cs]
@@ -1857,9 +1865,11 @@ def offsets_view(a: str, p: str):
     label = V.QUANTITIES[value]
     kind = lambda cs: ('class' if cs in conds[2:] else                       # noqa: E731
                        'diverging' if value == 'cooperativity' else 'sequential')
-    st.markdown(f'**{label} over both offsets, {a} + {p}**{V.coop_space(an)}: {conds[0]} and {conds[1]} on one '
-                f'scale ({lim[conds[0]][0]:.2f} to {lim[conds[0]][1]:.2f}, the central 96% over every pair), the '
-                f'difference on its own ({lim[conds[-1]][0]:.2f} to {lim[conds[-1]][1]:.2f}).')
+    st.markdown(f'**{label} over both offsets, {a} + {p}**{V.coop_space(an)}: ' +
+                (f'{conds[0]} and {conds[1]} on one scale ({lim[conds[0]][0]:.2f} to {lim[conds[0]][1]:.2f}, the central '
+                 f'96% over every pair), the difference on its own ({lim[conds[-1]][0]:.2f} to {lim[conds[-1]][1]:.2f}).'
+                 if len(conds) > 1 else
+                 f'{lim[conds[0]][0]:.2f} to {lim[conds[0]][1]:.2f}, the central 96% over every pair.'))
     pair = g[(g['anchor'] == a) & (g['partner'] == p)]
     for col, cs in zip(st.columns(len(conds)), conds):
         col.altair_chart(_heat(pair[pair['condition'] == cs], lim[cs], kind(cs), cs, label=label), width='stretch')

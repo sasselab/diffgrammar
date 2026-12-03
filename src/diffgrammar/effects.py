@@ -121,7 +121,9 @@ def _read_track(an, key: tuple, value: str):
         rec = contrast_record(r, an.contrast, an.cfg['seqlets']['budget'])
         if rec is None:
             continue
-        c, mid = rec['contributions'], rec['polarity']
+        c, mid = rec['contributions'], rec.get('polarity')
+        if mid is None:                                  # a single-track run: the track's own contributions
+            return np.asarray(c), decode(rec['onehot']), None
         track = {'diff': c, 'a': mid - c / 2, 'b': mid + c / 2}[value]
         return np.asarray(track), decode(rec['onehot']), np.asarray(mid)
     return None
@@ -142,7 +144,7 @@ def _pattern_sites(an, motif: Motif, keys: Sequence[tuple], value: str, workers:
                 span = track[m.start():m.end()]
                 if len(span):
                     e = float(span[int(np.argmax(np.abs(span)))])
-                    if value == 'diff':                        # by size, as a seqlet's mot_max
+                    if value == 'diff' and mid is not None:    # by size, as a seqlet's mot_max
                         e = float(by_size(e, mid[m.start():m.end()].sum()))
                     out.append((e, m.start(), m.end(), name, m.group()))
         return key, out
@@ -235,7 +237,8 @@ def value_label(an, column: str) -> str:
     base, _, contrast = column.partition('|')
     names = {'meas_a': f'Measured {la}', 'meas_b': f'Measured {lb}', 'meas_diff': f'Measured {lb} − {la}',
              'pred_a': f'Predicted {la}', 'pred_b': f'Predicted {lb}', 'pred_diff': f'Predicted {lb} − {la}',
-             'log2fc': f'log2 fold change, {lb} / {la}', 'budget': f'Predicted {lb} − {la} (seqlet budget)',
+             'log2fc': f'log2 fold change, {lb} / {la}',
+             'budget': f'Predicted {lb} (seqlet budget)' if an.single else f'Predicted {lb} − {la} (seqlet budget)',
              'sum': 'Sum of both effects', 'dist': 'Distance between the sites (bp)', 'set_name': 'Region set',
              'gene_lfc': f'log2FC of the assigned genes ({lb} / {la})'}
     text = names.get(base, base)
@@ -258,7 +261,7 @@ def color_options(an, table: pd.DataFrame, x: Motif, y: Motif) -> Dict[str, str]
 def scatter_args(an, table: pd.DataFrame, x: Motif, y: Motif, color_by: Sequence[str], sets=None, value: str = 'diff') -> tuple:
     """The arguments of plotting.plot_effect_scatter: table, panels, rows (column, label, colours), axis labels, line."""
     la, lb = an.label_a, an.label_b
-    what = {'diff': f'{lb} − {la}', 'a': la, 'b': lb}[value]
+    what = {'diff': lb if an.single else f'{lb} − {la}', 'a': la, 'b': lb}[value]
     fixed = {'x_variant': x.colors, 'y_variant': y.colors, 'set_name': an.set_colors}
     labels = {'x_variant': f'{x.label} variant', 'y_variant': f'{y.label} variant'}
     rows = [(c, labels.get(c) or value_label(an, c), fixed.get(c) or {}) for c in color_by if c in table]

@@ -25,6 +25,10 @@ condition's whole predicted signal, the contrast's the difference between two of
 each record's cut and `diffgrammar seqlets` prints the per-track counts and median cut. A condition
 track with almost no signal has a near-zero cut and yields noise, so contrast_records gates the
 condition tracks on their budgets (diffgrammar.calibrate derives the floor from the run itself).
+
+A contrast without A (`single`) is a single-track run: no comparison, the attributions of B alone. Each
+region then gives one record, on 'b', whose contributions sum to F_b(x) - F_b(reference); a seqlet's sign
+says whether the motif raises (+1) or lowers (-1) B's signal.
 """
 from __future__ import annotations
 
@@ -51,19 +55,26 @@ class Contrast:
     def __post_init__(self):
         if set(self.a) & set(self.b):
             raise ValueError(f'contrast {self.name}: tracks in both groups: {set(self.a) & set(self.b)}')
-        if not self.a or not self.b:
-            raise ValueError(f'contrast {self.name}: both groups need at least one track')
+        if not self.b:
+            raise ValueError(f'contrast {self.name}: condition B needs at least one track')
+
+    @property
+    def single(self) -> bool:
+        """One condition and no comparison: a single-track run on B's attributions alone (no A tracks)."""
+        return not self.a
 
     @classmethod
     def from_config(cls, name: str, cfg: dict, tracks: Optional[Sequence[str]] = None) -> 'Contrast':
         """
         cfg holds a / b as explicit track lists, or a_prefixes / b_prefixes resolved against
-        `tracks`, plus optional label_a / label_b.
+        `tracks`, plus optional label_a / label_b. Without a and a_prefixes the contrast is single (B alone).
         """
         def group(side):
             if side in cfg:
                 return list(cfg[side])
             pre = tuple(cfg.get(f'{side}_prefixes', ()))
+            if side == 'a' and not pre:
+                return []
             if not pre or tracks is None:
                 raise ValueError(f'contrast {name}: give {side} or {side}_prefixes with known tracks')
             return [t for t in tracks if t.startswith(pre)]
@@ -141,6 +152,8 @@ def contrast_records(r: RegionAttributions, c: Contrast, budget: str = 'auto',
         return []
     if budget not in ('stored', 'auto', 'completeness'):
         raise ValueError(f'unknown budget mode {budget!r}')
+    if c.single:
+        return _single_record(r, c, budget, min_budget)
     mean_a = np.mean([np.asarray(r.hypothetical[t], np.float64) for t in c.a], axis=0)
     mean_b = np.mean([np.asarray(r.hypothetical[t], np.float64) for t in c.b], axis=0)
     hyps = {'a': mean_a, 'b': mean_b, 'diff': mean_b - mean_a}
@@ -176,8 +189,26 @@ def contrast_records(r: RegionAttributions, c: Contrast, budget: str = 'auto',
     return out
 
 
+def _single_record(r: RegionAttributions, c: Contrast, budget: str, min_budget: float) -> List[dict]:
+    """The one record of a region under a single contrast: B's own attribution, on track 'b', whatever was asked."""
+    mean_b = np.mean([np.asarray(r.hypothetical[t], np.float64) for t in c.b], axis=0)
+    contrib = contributions_from_attributions(mean_b, r.onehot)
+    completeness = float(contrib.sum())
+    if abs(completeness) < min_budget:
+        return []
+    if budget != 'completeness' and c.name in r.budgets:
+        signed, source = float(r.budgets[c.name]), 'stored'
+    else:
+        signed, source = completeness, 'completeness'
+    return [{'record': record_id(r.set_name, c.name, r.region, 'b'), 'set_name': r.set_name, 'contrast': c.name,
+             'track': 'b', 'coord': r.region, 'attributions': mean_b, 'contributions': contrib, 'onehot': r.onehot,
+             'pred': abs(signed), 'baseline': 0.0, 'signed_budget': signed, 'budget_source': source,
+             'sum_contributions': completeness, 'condition_budgets': {'b': abs(completeness)}, **r.info}]
+
+
 def contrast_record(r: RegionAttributions, c: Contrast, budget: str = 'auto', track: str = 'diff') -> Optional[dict]:
-    """The record of one region under one contrast on one track (see contrast_records), or None when a track is missing."""
+    """The record of one region under one contrast on one track (see contrast_records), or None when a track is missing.
+    A single contrast has one record, on 'b', whichever track is asked for."""
     recs = contrast_records(r, c, budget, [track])
     return recs[0] if recs else None
 

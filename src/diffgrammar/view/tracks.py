@@ -101,9 +101,10 @@ def track_data(an: Analysis, ex: Example, highlight: Optional[int] = None, dark:
     names = list(ex.tracks)                                   # A mean, B mean, B − A
     grey = ('#c8c8c8', '#7a7a7a') if dark else ('#444444', '#999999')
     cut = float(an.pct * r['pred'])
-    tracks = [{'name': k, 'values': _floats(v), 'label': [an.colors[la], an.colors[lb], None][j],
-               'pos': an.colors[lb] if j == 2 else grey[0], 'neg': an.colors[la] if j == 2 else grey[1],
-               'cut': cut if j == 2 else None} for j, (k, v) in enumerate(ex.tracks.items())]
+    last = len(ex.tracks) - 1 if ex.single else 2            # the row seqlets are called on, coloured by sign
+    tracks = [{'name': k, 'values': _floats(v), 'label': ([an.colors[lb]] if ex.single else [an.colors[la], an.colors[lb], None])[j],
+               'pos': an.colors[lb] if j == last else grey[0], 'neg': an.colors[la] if j == last else grey[1],
+               'cut': cut if j == last else None} for j, (k, v) in enumerate(ex.tracks.items())]
     seqlets = []
     if ex.seqlets:
         motif = list(V.motif_names(pd.DataFrame(ex.seqlets)))

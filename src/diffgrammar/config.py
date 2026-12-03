@@ -34,9 +34,16 @@ Run configs: one TOML file per analysis, everything a run needs to be repeated.
 A config with [attribute] needs neither [attributions] nor [contrasts]: the attribute step writes one attribution
 per condition, named by its label, into `[attribute] out_dir` (default <out_dir>/attributions), and the contrast is
 label_b minus label_a over them.
+
+Single-track runs: [attribute] `tracks` instead of a / b analyses each listed track on its own, no comparison. Every
+track becomes its own run, <out_dir>/<track>, with its attributions in <attribute out_dir>/<track> and a config.toml
+written there (for_track, write_track_config), so each opens and exports like any run. The tracks share one
+marginalization store, <out_dir>/marginalize/store, as it holds every model track's predictions. A config whose [attribute]
+(or contrast) has `b` and no `a` is one such run.
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 import subprocess
@@ -115,13 +122,62 @@ def load(path) -> dict:
 
 
 def _from_attribute(cfg: dict) -> None:
-    """[attributions] and [contrasts] from [attribute] where the config leaves them out."""
+    """[attributions] and [contrasts] from [attribute] where the config leaves them out (not for `tracks`, whose
+    runs are per track: for_track)."""
     a = cfg['attribute']
     a.setdefault('out_dir', cfg.get('attributions', {}).get('root') or str(Path(cfg['run']['out_dir']) / 'attributions'))
+    if 'tracks' in a:
+        return
     cfg.setdefault('attributions', {'adapter': 'peak_npz', 'root': a['out_dir'], 'pattern': '*/peaks/*.npz',
                                     'set_field': 'class'})
-    la, lb = a.get('label_a', 'A'), a.get('label_b', 'B')
+    lb = a.get('label_b', 'B')
+    if 'a' not in a and 'a_prefixes' not in a:            # one condition: B alone, the contrast named after it
+        cfg.setdefault('contrasts', {lb: {'b': [lb], 'label_b': lb}})
+        return
+    la = a.get('label_a', 'A')
     cfg.setdefault('contrasts', {'conditions': {'a': [la], 'b': [lb], 'label_a': la, 'label_b': lb}})
+
+
+def tracks_of(cfg: dict) -> list:
+    """The tracks of a single-track config ([attribute] tracks), each its own run; [] for any other config."""
+    t = cfg.get('attribute', {}).get('tracks')
+    return [t] if isinstance(t, str) else list(t or [])
+
+
+def for_track(cfg: dict, track: str) -> dict:
+    """
+    The run of one track of a single-track config: [attribute] with `b = [track]` and no A, run.out_dir
+    <out_dir>/<track>, its attributions in <attribute out_dir>/<track>, and [attributions] and [contrasts] from that.
+    """
+    tracks = tracks_of(cfg)
+    if track not in tracks:
+        raise ValueError(f'{track!r} is not one of [attribute] tracks {tracks}')
+    c = copy.deepcopy({k: v for k, v in cfg.items() if k not in ('attributions', 'contrasts')})
+    a = c['attribute']
+    for k in ('tracks', 'a', 'a_prefixes', 'b_prefixes', 'label_a'):
+        a.pop(k, None)
+    a['b'], a['label_b'] = [track], track
+    a['out_dir'] = str(Path(a['out_dir']) / track)
+    run = c['run']
+    if 'marginalize' in c:           # one store for every track: it holds the predictions of all the model's tracks
+        c['marginalize'].setdefault('store', str(Path(run['out_dir']) / 'marginalize' / 'store'))
+    run['out_dir'] = str(Path(run['out_dir']) / track)
+    run['name'] = f"{run['name']} {track}" if run.get('name') else track
+    c['_path'] = str(Path(run['out_dir']) / 'config.toml')
+    _from_attribute(c)
+    return c
+
+
+def write_track_config(cfg: dict) -> Path:
+    """A single track's run config as <out_dir>/config.toml (paths absolute, the run folder as `.`), so the run opens
+    with `diffgrammar view` and Analysis like any other."""
+    from .export import write_toml
+    out = out_dir(cfg)
+    c = {k: copy.deepcopy(v) for k, v in cfg.items() if not k.startswith('_')}
+    c['run']['out_dir'] = '.'
+    c['jaspar'] = {k: v for k, v in c.get('jaspar', {}).items() if k != 'cache_dir' or v != str(Path(c['jaspar']['meme']).parent)}
+    write_toml(c, out / 'config.toml')
+    return out / 'config.toml'
 
 
 def out_dir(cfg) -> Path:

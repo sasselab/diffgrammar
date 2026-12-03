@@ -1,0 +1,40 @@
+# The toy as single-track runs: each output track analysed on its own, no comparison between them. The same model and
+# data as config.toml; single_tracks.ipynb walks through it. From the command line, in this folder:
+#
+#   diffgrammar pipeline config_single.toml               # every track, each in results_single/<track>
+#   diffgrammar pipeline config_single.toml --track B     # one of them
+#   diffgrammar view config_single.toml --track B         # or: diffgrammar view results_single/B/config.toml
+#
+# Relative paths are resolved against this file's folder; settings not written here keep their defaults.
+
+[run]
+name = "toy"
+out_dir = "results_single"
+device = "cpu"
+
+[attribute]
+predictor = "diffgrammar.toy:make_predictor"
+regions = "data/regions.csv"
+genome = "data/genome.fa"
+seq_len = 200
+tracks = ["A", "B"]                 # each track its own run; a and b would make it a comparison instead
+transform = "identity"
+holdout_chroms = ["chr3", "chr4"]
+n_steps = 64
+min_signal = 2.0                    # keep regions whose measured signal on the track is at least 2
+min_pred = 2.0                      # and whose predicted signal is at least 2 as well
+
+[report]
+min_cluster_size = 10
+
+# The same pairs for every track; the tracks share one prediction store, so the second computes nothing new.
+[marginalize]
+pairs = [["FOXA", "HNF4"], ["GATA", "EBOX"]]
+scans = ["line"]
+backgrounds = { n_genome = 50 }
+
+[marginalize.motifs]
+GATA = "CTTATCT"
+FOXA = "GTAAACAT"
+HNF4 = "CAAAGTCCA"
+EBOX = "GTCACGTGAC"

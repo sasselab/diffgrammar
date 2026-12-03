@@ -150,7 +150,8 @@ def survey(regions: Iterable[RegionAttributions], contrasts: Sequence[Contrast],
                 rows.append({'record': rec['record'], 'set_name': rec['set_name'], 'contrast': rec['contrast'],
                              'coord': rec['coord'], 'track': rec['track'], 'budget': float(rec['pred']),
                              'signed_budget': float(rec['signed_budget']), 'budget_source': rec['budget_source'],
-                             'max_abs': float(np.abs(contrib).max()), 'budget_a': cond['a'], 'budget_b': cond['b']})
+                             'max_abs': float(np.abs(contrib).max()), 'budget_a': cond.get('a', np.nan),
+                             'budget_b': cond.get('b', np.nan)})
     s = pd.DataFrame(rows, columns=['record', 'set_name', 'contrast', 'coord', 'track', 'budget', 'signed_budget',
                                     'budget_source', 'max_abs', 'budget_a', 'budget_b'])
     s['max_share'] = s['max_abs'] / s['budget'].where(s['budget'] > 0)

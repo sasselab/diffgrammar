@@ -82,10 +82,11 @@ def settings_of(cfg: dict) -> dict:
 
 
 def conditions(cfg: dict, tracks=None) -> Contrast:
-    """The two conditions as model tracks: [marginalize] a / b, else those of [attribute], else the first contrast."""
+    """The two conditions as model tracks: [marginalize] a / b, else those of [attribute], else the first contrast; B
+    alone for a single-track run."""
     m, a = cfg.get('marginalize', {}), cfg.get('attribute', {})
     for sec in (m, a, *cfg.get('contrasts', {}).values()):
-        if any(k in sec for k in ('a', 'a_prefixes')):
+        if any(k in sec for k in ('a', 'a_prefixes', 'b', 'b_prefixes')):
             return Contrast.from_config('', sec, tracks)
     raise ValueError('[marginalize] needs the conditions: a and b (model tracks), or an [attribute] section')
 
@@ -112,9 +113,11 @@ def _readout(m: dict) -> dict:
 def _columns(terms: dict, tracks, cond: Contrast):
     """
     terms reduced to the condition columns A, B and B - A (paired within each background). The difference is its
-    own block of columns, so the figures give it its own scale.
+    own block of columns, so the figures give it its own scale. A single-track run has its one column.
     """
     each, cols = by_condition(terms, tracks, [cond])
+    if cond.single:
+        return each, [('Per condition', lab) for _, lab in cols]
     diff, dcols = by_condition(terms, tracks, [cond], diff=True)
     cols = [('Per condition', lab) for _, lab in cols] + [('Difference', lab) for _, lab in dcols]
     return {k: np.concatenate([each[k], diff[k]], -1) for k in each}, cols
@@ -205,10 +208,11 @@ def figures(store: Store, design: Design, cond: Contrast, bins=None, real_space:
         figs['lines_cooperativity'] = M.plot_row_lines(
             rows, cols, quantity='cooperativity', ylims=M.shared_ylims([r[3] for r in rows], ['cooperativity'], cols, sem=True),
             title='Cooperativity against spacing')
-        two = [(lab, d, x, {k: v[..., :2] for k, v in tm.items()}) for lab, d, x, tm in rows]
+        nc = 1 if cond.single else 2                 # the conditions' own columns, not their difference
+        two = [(lab, d, x, {k: v[..., :nc] for k, v in tm.items()}) for lab, d, x, tm in rows]
         keys = ['pair', 'first', 'second', 'additive', 'baseline']
-        figs['lines_predictions'] = M.plot_row_lines(two, cols[:2], quantity='absolute',
-                                                     ylims=M.shared_ylims([r[3] for r in two], keys, cols[:2]),
+        figs['lines_predictions'] = M.plot_row_lines(two, cols[:nc], quantity='absolute',
+                                                     ylims=M.shared_ylims([r[3] for r in two], keys, cols[:nc]),
                                                      title='Predicted signal against spacing')
     mats = [(a, p, *pair_terms(store, a, p, cond, 'heatmap', bins, real_space)) for a, p in design.pairs('pair_offset_matrix')]
     if mats:
@@ -223,8 +227,9 @@ def figures(store: Store, design: Design, cond: Contrast, bins=None, real_space:
                                                   vmax_pct)) or 1.0
         shared = scale(grids[:2])
         space = '' if real_space or store.space == 'identity' else f' ({store.space})'
-        names = [f'heatmap_{_stem(cond.label_a)}', f'heatmap_{_stem(cond.label_b)}',
-                 f'heatmap_{_stem(cond.label_b)}_minus_{_stem(cond.label_a)}']
+        names = ([f'heatmap_{_stem(cond.label_b)}'] if cond.single else
+                 [f'heatmap_{_stem(cond.label_a)}', f'heatmap_{_stem(cond.label_b)}',
+                  f'heatmap_{_stem(cond.label_b)}_minus_{_stem(cond.label_a)}'])
         for ci, ((_, label), name) in enumerate(zip(cols, names)):
             diff = ci == 2
             figs[name] = M.plot_pair_grid(grids[ci], anchors, partners, off, vmax=scale(grids[2:]) if diff else shared,

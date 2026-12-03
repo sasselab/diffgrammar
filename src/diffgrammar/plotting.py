@@ -9,7 +9,7 @@ project: condition A on the left / negative end, condition B on the right / posi
 from __future__ import annotations
 
 import functools
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -752,21 +752,24 @@ def plot_threshold_sweep(sweep: pd.DataFrame, x: str = 'pct', current: Optional[
 
 def plot_seqlet_overview(meta: pd.DataFrame, sets: Sequence[str], set_labels: Optional[Dict[str, str]] = None,
                          set_colors: Optional[Dict[str, str]] = None, color_a: str = DEFAULT_A,
-                         color_b: str = DEFAULT_B, label_a: str = 'A', label_b: str = 'B', set_col: str = 'set_name'):
+                         color_b: str = DEFAULT_B, label_a: str = 'A', label_b: str = 'B', set_col: str = 'set_name',
+                         directions: Optional[Tuple[str, str]] = None):
     """
-    Seqlets per region set split by direction (stronger in A, equal in both when any, stronger in B), then the length
-    and strength (|mot_max|, of the seqlets with a differential) of the seqlets per set.
+    Seqlets per region set split by direction (stronger in A, equal in both when any, stronger in B; `directions`
+    names the two, as lowers / raises in a single-track run), then the length and strength (|mot_max|, of the seqlets
+    with a differential) of the seqlets per set.
     """
+    neg, pos = directions or (f'stronger in {label_a}', f'stronger in {label_b}')
     import matplotlib.pyplot as plt
     set_labels = set_labels or {}
     fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.1), constrained_layout=True)
     split = meta.groupby([set_col, 'sign']).size().unstack(fill_value=0).reindex(index=list(sets), columns=[-1, 0, 1],
                                                                               fill_value=0)
     x = np.arange(len(sets))
-    axes[0].bar(x, split[-1], color=color_a, label=f'stronger in {label_a}')
+    axes[0].bar(x, split[-1], color=color_a, label=neg)
     if split[0].any():
         axes[0].bar(x, split[0], bottom=split[-1], color=EQUAL_COLOR, label='equal in both')
-    axes[0].bar(x, split[1], bottom=split[-1] + split[0], color=color_b, label=f'stronger in {label_b}')
+    axes[0].bar(x, split[1], bottom=split[-1] + split[0], color=color_b, label=pos)
     axes[0].set_xticks(x, [set_labels.get(s, s) for s in sets])
     axes[0].set_ylabel('Seqlets')
     axes[0].legend(frameon=False)
@@ -784,17 +787,19 @@ def plot_seqlet_overview(meta: pd.DataFrame, sets: Sequence[str], set_labels: Op
 
 
 def plot_cluster_sizes(summary: pd.DataFrame, n: int = 30, color_a: str = DEFAULT_A, color_b: str = DEFAULT_B,
-                       label_a: str = 'A', label_b: str = 'B', title: str = ''):
-    """The n largest clusters of cluster_summary as bars, split into seqlets stronger in A, equal in both (when any) and in B."""
+                       label_a: str = 'A', label_b: str = 'B', title: str = '', directions: Optional[Tuple[str, str]] = None):
+    """The n largest clusters of cluster_summary as bars, split into seqlets stronger in A, equal in both (when any) and in B
+    (`directions` names the two, as lowers / raises in a single-track run)."""
+    neg, pos = directions or (f'stronger in {label_a}', f'stronger in {label_b}')
     import matplotlib.pyplot as plt
     top = summary.head(n)
     fig, ax = plt.subplots(figsize=(7.0, 2.0), constrained_layout=True)
     x = np.arange(len(top))
     neq = top['n_equal'] if 'n_equal' in top else pd.Series(0, index=top.index)
-    ax.bar(x, top['n_neg'], color=color_a, label=f'stronger in {label_a}')
+    ax.bar(x, top['n_neg'], color=color_a, label=neg)
     if neq.any():
         ax.bar(x, neq, bottom=top['n_neg'], color=EQUAL_COLOR, label='equal in both')
-    ax.bar(x, top['n_pos'], bottom=top['n_neg'] + neq, color=color_b, label=f'stronger in {label_b}')
+    ax.bar(x, top['n_pos'], bottom=top['n_neg'] + neq, color=color_b, label=pos)
     ax.set_xticks(x, [f'cl{c}' for c in top['cluster']], rotation=90, fontsize=6)
     ax.set_ylabel('Seqlets')
     if title:
@@ -812,6 +817,19 @@ def plot_region_selection(cand: pd.DataFrame, label_a: str = 'A', label_b: str =
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(3.5, 3.0), constrained_layout=True)
     kept = cand['selected'].astype(bool)
+    if 'pred_b' in cand and 'pred_diff' not in cand:      # one condition: measured against predicted signal
+        for m, c, lab in ((~kept, '#BBBBBB', f'not kept ({(~kept).sum():,})'), (kept, color_b, f'kept ({kept.sum():,})')):
+            if 'meas_b' in cand:
+                ax.scatter(cand.loc[m, 'meas_b'], cand.loc[m, 'pred_b'], s=4, color=c, linewidths=0, label=lab,
+                           rasterized=True)
+            else:
+                ax.hist(cand.loc[m, 'pred_b'], bins=60, color=c, label=lab)
+        ax.set_xlabel(f'Measured {label_b}' if 'meas_b' in cand else f'Predicted {label_b}')
+        ax.set_ylabel(f'Predicted {label_b}' if 'meas_b' in cand else 'Regions')
+        ax.legend(frameon=False, markerscale=2.5, handletextpad=0.2)
+        if title:
+            ax.set_title(title)
+        return fig
     groups = [(~kept, '#BBBBBB', f'not kept ({(~kept).sum():,})'),
               (kept & (cand['class'] == f'{label_a}_high'), color_a, f'{label_a}-high ({(kept & (cand["class"] == f"{label_a}_high")).sum():,})'),
               (kept & (cand['class'] == f'{label_b}_high'), color_b, f'{label_b}-high ({(kept & (cand["class"] == f"{label_b}_high")).sum():,})')]

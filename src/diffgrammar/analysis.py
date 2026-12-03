@@ -57,10 +57,16 @@ class Example:
     labels: Tuple[str, str] = ('A', 'B')
 
     @property
+    def single(self) -> bool:
+        """A single-track run's record: B's own contributions, no difference (contrast._single_record)."""
+        return 'polarity' not in self.record
+
+    @property
     def diff_name(self) -> str:
-        """The name of the difference track: up where a base contributes more in B, down where more in A."""
+        """The name of the difference track: up where a base contributes more in B, down where more in A; the track's
+        own name in a single-track run."""
         la, lb = self.labels
-        return f'{lb} ↑ {la} ↓'
+        return lb if self.single else f'{lb} ↑ {la} ↓'
 
     @property
     def tracks(self) -> Dict[str, np.ndarray]:
@@ -70,6 +76,8 @@ class Example:
         in A, points to A as its seqlet does. record['contributions'] keeps the plain B − A.
         """
         la, lb = self.labels
+        if self.single:
+            return {lb: np.asarray(self.record['contributions'])}
         c, mid = self.record['contributions'], self.record['polarity']   # polarity: mean of A and B
         return {f'{la} mean': mid - c / 2, f'{lb} mean': mid + c / 2, self.diff_name: by_size(c, mid)}
 
@@ -89,6 +97,10 @@ class Analysis:
         seqlets={'pct': 0.05} or run={'out_dir': 'results_pct05'}.
         """
         self.cfg = C.load(config)
+        tracks = C.tracks_of(self.cfg)
+        if tracks:
+            raise ValueError(f'{config} has one run per track ({", ".join(tracks)}): open them with '
+                             f'Analysis.per_track(config), or one with Analysis(<out_dir>/<track>/config.toml)')
         self.predictor = predictor
         if overrides:
             extra = copy.deepcopy(overrides)
@@ -101,17 +113,43 @@ class Analysis:
         self._cache: dict = {}
         name = contrast or next(iter(self.cfg['contrasts']))
         ccfg = self.cfg['contrasts'][name]
-        self.contrast = Contrast.from_config(name, ccfg, None if {'a', 'b'} <= set(ccfg) else self.source.tracks)
+        explicit = 'b' in ccfg and ('a' in ccfg or 'a_prefixes' not in ccfg)     # track lists, no prefixes to resolve
+        self.contrast = Contrast.from_config(name, ccfg, None if explicit else self.source.tracks)
         r = self.cfg.get('report', {})
+        self.single = self.contrast.single            # one condition, no comparison (a single-track run)
         self.label_a, self.label_b = self.contrast.label_a, self.contrast.label_b
+        if self.single:
+            self.label_a = ''
         self.colors = {self.label_a: r.get('color_a', P.DEFAULT_A), self.label_b: r.get('color_b', P.DEFAULT_B)}
         self.set_labels = r.get('set_labels', {})
         P.style()
 
+    @classmethod
+    def per_track(cls, config, predictor=None, **kw) -> Dict[str, 'Analysis']:
+        """
+        track -> Analysis of each run of a single-track config ([attribute] tracks): every track in its own folder,
+        <out_dir>/<track>, with its config.toml written there. Each runs and reads like any Analysis
+        (run_pipeline, tables, figures), and `diffgrammar view <out_dir>/<track>/config.toml` opens it.
+        """
+        cfg = C.load(config)
+        if not C.tracks_of(cfg):
+            raise ValueError(f'{config} has no [attribute] tracks: open it with Analysis(config)')
+        return {t: cls(C.write_track_config(C.for_track(cfg, t)), predictor=predictor, **kw) for t in C.tracks_of(cfg)}
+
     def __repr__(self):
         c = self.contrast
-        return (f"Analysis '{self.cfg['run'].get('name', '')}': {c.label_b} ({len(c.b)} tracks) minus {c.label_a} "
-                f"({len(c.a)} tracks), {self.cfg['attributions']['adapter']} attributions, outputs in {self.out}")
+        what = (f'{c.label_b} alone ({len(c.b)} tracks), no comparison' if self.single else
+                f'{c.label_b} ({len(c.b)} tracks) minus {c.label_a} ({len(c.a)} tracks)')
+        return (f"Analysis '{self.cfg['run'].get('name', '')}': {what}, {self.cfg['attributions']['adapter']} attributions, "
+                f"outputs in {self.out}")
+
+    @property
+    def directions(self) -> Tuple[str, str]:
+        """How a seqlet of sign -1 and of sign +1 reads: stronger in A and in B, or, for one condition, lowers and
+        raises it."""
+        if self.single:
+            return f'lowers {self.label_b}', f'raises {self.label_b}'
+        return f'stronger in {self.label_a}', f'stronger in {self.label_b}'
 
     # -- plumbing ------------------------------------------------------------------------------
     def _get(self, key, load, static=False):
@@ -181,7 +219,8 @@ class Analysis:
         r = next(src.regions())
         return pd.Series({'regions': len(src.files()), 'tracks per region': len(src.tracks),
                           'input length (bp)': r.onehot.shape[0],
-                          'contrast': f'{c.label_b} ({len(c.b)} tracks) minus {c.label_a} ({len(c.a)} tracks)',
+                          'contrast': (f'{c.label_b} alone ({len(c.b)} tracks)' if self.single else
+                                       f'{c.label_b} ({len(c.b)} tracks) minus {c.label_a} ({len(c.a)} tracks)'),
                           'budget': self.cfg['seqlets']['budget'], 'first region': f'{r.region} ({r.set_name})'}).to_frame('')
 
     def sample(self, n_regions: int = 300) -> List[Tuple[dict, np.ndarray]]:
@@ -488,7 +527,7 @@ class Analysis:
         meta = meta[meta['contrast'] == self.contrast.name]
         thr = thr[thr['contrast'] == self.contrast.name]
         t = (meta.groupby(['set_name', 'sign']).size().unstack(fill_value=0)
-             .rename(columns={-1: f'stronger in {self.label_a}', 1: f'stronger in {self.label_b}', 0: 'equal in both'}))
+             .rename(columns={-1: self.directions[0], 1: self.directions[1], 0: 'equal in both'}))
         t['regions'] = thr.groupby('set_name')['coord'].nunique()
         t['regions with a seqlet'] = meta.groupby('set_name')['coord'].nunique()
         return t
@@ -497,7 +536,7 @@ class Analysis:
         meta = self.seqlets.meta
         fig = P.plot_seqlet_overview(meta[meta['contrast'] == self.contrast.name], self.sets, self.set_labels,
                                      self.set_colors, self.colors[self.label_a], self.colors[self.label_b],
-                                     self.label_a, self.label_b)
+                                     self.label_a, self.label_b, directions=self.directions)
         return self._finish(fig, save)
 
     def budget_diagnostics(self, bins: int = 5) -> pd.DataFrame:
@@ -546,7 +585,8 @@ class Analysis:
 
     def plot_cluster_sizes(self, n: int = 30, save=None):
         fig = P.plot_cluster_sizes(self.clusters, n, self.colors[self.label_a], self.colors[self.label_b], self.label_a,
-                                   self.label_b, title=f'{len(self.clusters)} clusters; the {n} largest')
+                                   self.label_b, title=f'{len(self.clusters)} clusters; the {n} largest',
+                                   directions=self.directions)
         return self._finish(fig, save)
 
     def plot_cluster_members(self, cluster: Optional[int] = None, n: int = 5, save=None):
@@ -653,8 +693,9 @@ class Analysis:
         t = pd.read_csv(self.out / 'report' / f'motif_table_{level}.csv')
         t = t[t['contrast'] == self.contrast.name]
         cols = [level, 'regions', 'prevalence_pct', 'median_effect', 'share_b', 'top_tfs']
-        return pd.concat({self.set_labels.get(s, s): t[t['set_name'] == s].nlargest(n, 'regions')[cols].reset_index(drop=True)
-                          for s in self.sets}).round(2)
+        out = pd.concat({self.set_labels.get(s, s): t[t['set_name'] == s].nlargest(n, 'regions')[cols].reset_index(drop=True)
+                         for s in self.sets}).round(2)
+        return out.rename(columns={'share_b': 'share_raising'}) if self.single else out
 
     # -- marginalization -----------------------------------------------------------------------
     def run_marginalize(self, action: str = 'run') -> pd.DataFrame:

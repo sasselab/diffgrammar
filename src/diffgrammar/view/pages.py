@@ -50,16 +50,20 @@ def summary_page(an, config: str, rendered):
     got = {name: g for name, g in got.items() if g is not None}
     if 'cluster_report' not in got:
         st.caption("The cluster figure needs each condition's contribution at the seqlets: rerun `seqlets`.")
+    neg, pos = an.directions
     if not got:
         st.info('Needs the `families` step.')
     else:
         la, lb = an.label_a, an.label_b
         pair = V.differential_sets(an)
         text = {
-            'cluster_report': ("**Each cluster's seqlets in the two sets**",
-                               f"The {r['n_clusters']} largest clusters of at least {r['min_cluster_size']} seqlets, stronger in "
-                               f"{lb} on average above the dotted line and in {la} below it, similar motifs together. Bars count "
-                               f"the seqlets stronger in {la} and in {lb}; boxes are each condition's contribution at them."),
+            'cluster_report': (("**Each cluster's seqlets**" if an.single else "**Each cluster's seqlets in the two sets**"),
+                               f"The {r['n_clusters']} largest clusters of at least {r['min_cluster_size']} seqlets, " +
+                               (f"those that raise {lb} on average above the dotted line, similar motifs together. Bars count "
+                                f"the seqlets that lower and raise it; boxes are their contribution." if an.single else
+                                f"stronger in {lb} on average above the dotted line and in {la} below it, similar motifs "
+                                f"together. Bars count the seqlets {neg} and {pos}; boxes are each condition's contribution "
+                                f"at them.")),
             'motif_bubbles': (f"**Each {level}'s share of regions**",
                               f"By {level}, the {r['top_n']} in most regions of each set. Bubbles: the share of the set's "
                               "regions carrying it" + (f"; squares: log2 of the share in {an.set_labels.get(pair[1], pair[1])} "
@@ -93,8 +97,12 @@ def summary_page(an, config: str, rendered):
             else:
                 st.caption('No record of the region selection (no candidates.csv, no regions.parquet).')
         with right:
-            st.markdown('**Predicted signal of the kept regions**')
-            if _picture(rendered, 'predicted_signal', config):
+            st.markdown('**Measured against predicted**' if an.single else '**Predicted signal of the kept regions**')
+            if an.single:
+                if _picture(rendered, 'selection_scatter', config):
+                    st.caption(f"Every candidate's measured against its predicted {an.label_b} (predicted alone without "
+                               f"measured values), the kept regions coloured.")
+            elif _picture(rendered, 'predicted_signal', config):
                 null = 'shuffled sequences' if (an.out / 'selection_null.parquet').exists() else 'every candidate'
                 st.caption(f'Against {null}; each histogram a fraction of its own group.')
             else:
@@ -106,6 +114,8 @@ def summary_page(an, config: str, rendered):
             st.caption(f"The cut is {an.pct:g} of each region's budget; a seqlet also needs a run of "
                        f"{an.cfg['seqlets']['min_size']} bp.")
         with right:
+            if an.single:
+                return
             st.markdown('**Measured against predicted**')
             if _picture(rendered, 'measured_predicted', config):
                 st.caption('Each region coloured by the filter that removed it; dotted, predicted equals measured.')
@@ -195,8 +205,9 @@ def effects_page(an, config: str, load, rendered, region_panel):
         c1, c2, c3 = st.columns([3, 3, 2])
         all_sets = list(dict.fromkeys(list(an.sets) + list(V.seqlet_meta(an)['set_name'])))
         sets0 = c1.multiselect('Region sets', all_sets, default=[s for s in an.sets if s in all_sets], format_func=lambda s: an.set_labels.get(s, s), key='eff_sets')
-        value = c2.radio('Effect', ['diff', 'a', 'b'], horizontal=True, key='eff_value',
-                         format_func={'diff': f'{an.label_b} − {an.label_a}', 'a': an.label_a, 'b': an.label_b}.get)
+        value = c2.radio('Effect', ['diff'] if an.single else ['diff', 'a', 'b'], horizontal=True, key='eff_value',
+                         format_func={'diff': an.label_b if an.single else f'{an.label_b} − {an.label_a}',
+                                      'a': an.label_a, 'b': an.label_b}.get)
         near = c3.number_input('Sites within (bp, 0 = any distance)', 0, 100000, 0, 10, key='eff_dist')
         if not sets0 or not (x.patterns or x.cluster_ids(an)) or not (y.patterns or y.cluster_ids(an)):
             st.info('Choose a motif for each axis and at least one region set.')
@@ -222,7 +233,7 @@ def effects_page(an, config: str, load, rendered, region_panel):
     scale = P.effect_scale(t[color]) if numeric else {}
     xy = t[['x', 'y']].to_numpy(float)
     lim = float(np.abs(np.nanpercentile(xy, [1, 99], axis=0)).max()) * 1.1 or 1.0
-    what = {'diff': f'{an.label_b} − {an.label_a}', 'a': an.label_a, 'b': an.label_b}[value]
+    what = {'diff': an.label_b if an.single else f'{an.label_b} − {an.label_a}', 'a': an.label_a, 'b': an.label_b}[value]
 
     def on_pick(key):
         def pick():

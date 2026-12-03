@@ -18,6 +18,10 @@ with `ssh -L 8501:localhost:8501 <server>`. Ctrl+C stops it. After re-running a 
 The viewer needs the `view` extra (`pip install -e ".[view]"`; `environment.yml` includes it) and the outputs of
 `seqlets`, `cluster` and `families`. The `report` step is not needed.
 
+A single-track run opens the same way, one track at a time: `diffgrammar view config.toml --track HepG2`, or the
+config written in its run folder. Its pages show the track alone: seqlets that lower or raise it in place of the two
+conditions, and no comparison between classes.
+
 A bar across the top names the run and its contrast and switches between the pages. The page is part of the address
 (`?page=Families`), so a page can be bookmarked or sent.
 

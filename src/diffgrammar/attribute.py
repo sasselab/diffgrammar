@@ -46,6 +46,12 @@ Regions (`select_regions`)
     Without measured values the regions are chosen on the predicted effect alone, which the metadata records. A kept
     region is `<label>_high` for the condition it favours.
 
+One condition (`tracks`, or `b` without `a`)
+    Each track on its own, no comparison: the target is F_b alone, one attribution per region, and a region is kept
+    when the track's measured signal (where the table has it) is at least `min_signal` and its predicted signal at
+    least `min_pred`, as `<label>_active`. `lfc`, `fdr` and `min_pred_frac` do not apply. With `tracks` listing
+    several, the pipeline runs each as its own run (config.for_track).
+
 Output, under `out_dir` (default: the [attributions] root, so the pipeline reads it as is)
     candidates.csv                 every candidate on the held-out chromosomes, its statistics and whether it was kept
     config.json                    conditions, selection, IG settings and model
@@ -68,7 +74,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULTS = {'n_steps': 200, 'chunk': 50, 'batch_regions': 8, 'transform': 'pow2m1', 'bins': None,
-            'lfc': 1.0, 'fdr': 0.05, 'min_signal': 0.0, 'min_pred_frac': 0.4, 'pseudocount': 1.0,
+            'lfc': 1.0, 'fdr': 0.05, 'min_signal': 0.0, 'min_pred_frac': 0.4, 'min_pred': 0.0, 'pseudocount': 1.0,
             'n_max': None, 'seed': 0, 'member': 0, 'group': 'heldout', 'holdout_chroms': None,
             'check_regions': 32, 'check_tolerance': 0.03}
 TRANSFORMS = ('identity', 'pow2m1', 'sigmoid', 'exp')
@@ -91,12 +97,12 @@ def signal(y, transform: str):
 
 
 class Target:
-    """F_a and F_b from a model output (N, tracks, bins) or (N, tracks): (N, 2)."""
+    """F_a and F_b from a model output (N, tracks, bins) or (N, tracks): (N, 2); F_b alone, (N, 1), without A columns."""
 
     def __init__(self, cols_a: Sequence[int], cols_b: Sequence[int], transform: str = 'pow2m1', bins=None):
         if transform not in TRANSFORMS:
             raise ValueError(f'transform must be one of {TRANSFORMS}, not {transform!r}')
-        self.cols = [list(cols_a), list(cols_b)]
+        self.cols = [list(cols_a), list(cols_b)] if len(cols_a) else [list(cols_b)]
         self.transform = transform
         self.bins = slice(*bins) if bins is not None else slice(None)
 
@@ -116,9 +122,9 @@ class Target:
 def integrated_gradients(forward: Callable, x: np.ndarray, target: Target, n_steps: int = 200, chunk: int = 50,
                          device: str = 'cpu'):
     """
-    Hypothetical attributions of both conditions for a batch of one-hot inputs x (N, 4, L).
+    Hypothetical attributions of both conditions (of the one, for a single target) for one-hot inputs x (N, 4, L).
 
-    Returns hypothetical (N, 2, L, 4), F(x) (N, 2) and F(reference) (2,). `forward` maps (M, 4, L) to the model's full
+    Returns hypothetical (N, K, L, 4), F(x) (N, K) and F(reference) (K,), K the target's conditions (2, or 1). `forward` maps (M, 4, L) to the model's full
     output (M, tracks, bins); the interpolation is batched over regions and `chunk` steps at a time.
     """
     import torch
@@ -129,15 +135,16 @@ def integrated_gradients(forward: Callable, x: np.ndarray, target: Target, n_ste
     deltas = torch.full((n_steps,), 1.0 / n_steps, device=device)
     deltas[0] /= 2
     deltas[-1] /= 2
-    acc = torch.zeros(2, n, 4, L, device=device)
+    k_out = len(target.cols)
+    acc = torch.zeros(k_out, n, 4, L, device=device)
     for s0 in range(0, n_steps, chunk):
         a, w = alphas[s0:s0 + chunk], deltas[s0:s0 + chunk]
         s = len(a)
         inp = (base.unsqueeze(1) + a.view(1, s, 1, 1) * (xt.unsqueeze(1) - base.unsqueeze(1)))
         inp = inp.reshape(n * s, 4, L).requires_grad_(True)
-        out = target(forward(inp))                                          # (n s, 2)
-        for c in range(2):
-            g, = torch.autograd.grad(out[:, c].sum(), inp, retain_graph=c == 0)
+        out = target(forward(inp))                                          # (n s, K)
+        for c in range(k_out):
+            g, = torch.autograd.grad(out[:, c].sum(), inp, retain_graph=c < k_out - 1)
             acc[c] += (g.view(n, s, 4, L) * w.view(1, s, 1, 1)).sum(1)
         del inp, out
     with torch.no_grad():
@@ -155,23 +162,25 @@ def predict_targets(forward: Callable, x: np.ndarray, target: Target, batch: int
         for k in range(0, len(x), batch):
             xt = torch.as_tensor(np.ascontiguousarray(x[k:k + batch]), dtype=torch.float32, device=device)
             out.append(target(forward(xt)).double().cpu().numpy())
-    return np.concatenate(out) if out else np.zeros((0, 2))
+    return np.concatenate(out) if out else np.zeros((0, len(target.cols)))
 
 
 def convergence(forward: Callable, x: np.ndarray, target: Target, n_steps: int, chunk: int = 50,
                 batch: int = 8, device: str = 'cpu') -> dict:
     """
-    How far n_steps is from 2 n_steps on these inputs, for the contrast (b minus a) contributions: the median and 90th
-    percentile of the per-region relative L1 difference, the median per-region correlation, and the share of regions
-    whose contrast contributions sum to within 5% of F_b - F_a at each step count.
+    How far n_steps is from 2 n_steps on these inputs, for the contrast (b minus a) contributions, or B's own for a
+    single target: the median and 90th percentile of the per-region relative L1 difference, the median per-region
+    correlation, and the share of regions whose contributions sum to within 5% of F_b - F_a (F_b) at each step count.
     """
+    single = len(target.cols) == 1
+
     def contrast(n):
         cs, ds = [], []
         for k in range(0, len(x), batch):
             h, fx, fr = integrated_gradients(forward, x[k:k + batch], target, n, chunk, device)
             c = h * x[k:k + batch].transpose(0, 2, 1)[:, None]
-            cs.append(c[:, 1] - c[:, 0])
-            ds.append((fx - fr) @ np.array([-1.0, 1.0]))
+            cs.append(c[:, 0] if single else c[:, 1] - c[:, 0])
+            ds.append((fx - fr)[:, 0] if single else (fx - fr) @ np.array([-1.0, 1.0]))
         return np.concatenate(cs), np.concatenate(ds)
     lo, d = contrast(n_steps)
     hi, _ = contrast(2 * n_steps)
@@ -215,6 +224,8 @@ def select_regions(regions: pd.DataFrame, predicted: np.ndarray, contrast, setti
     and F_b per region (N, 2); measured columns are the contrast's track names, where present.
     """
     s = {**DEFAULTS, **settings}
+    if not list(contrast.a):                         # one condition (Contrast.single)
+        return _select_single(regions, predicted, contrast, s)
     out = regions.copy()
     out['pred_a'], out['pred_b'] = predicted[:, 0], predicted[:, 1]
     out['pred_diff'] = out['pred_b'] - out['pred_a']
@@ -254,6 +265,28 @@ def select_regions(regions: pd.DataFrame, predicted: np.ndarray, contrast, setti
             ix = out.index[out['selected'] & (out['class'] == cls)]
             if len(ix) > s['n_max']:
                 out.loc[rng.permutation(ix)[s['n_max']:], 'selected'] = False
+    return out
+
+
+def _select_single(regions: pd.DataFrame, predicted: np.ndarray, contrast, s: dict) -> pd.DataFrame:
+    """
+    One condition: kept where the measured signal (the mean of B's measured columns, where the table has them) is at
+    least min_signal and the predicted signal F_b at least min_pred; at most n_max of them, drawn at random.
+    """
+    out = regions.copy()
+    out['pred_b'] = predicted[:, 0]
+    keep = out['pred_b'] >= s['min_pred']
+    if all(t in regions.columns for t in contrast.b):
+        out['meas_b'] = regions[list(contrast.b)].to_numpy(float).mean(1)
+        keep &= out['meas_b'] >= s['min_signal']
+        out['selection'] = 'measured'
+    else:
+        out['selection'] = 'predicted'
+    out['class'] = np.where(keep, f'{contrast.label_b}_active', 'none')
+    out['selected'] = keep.to_numpy()
+    if s['n_max'] and keep.sum() > s['n_max']:
+        rng = np.random.default_rng(s['seed'])
+        out.loc[rng.permutation(out.index[out['selected']])[s['n_max']:], 'selected'] = False
     return out
 
 
@@ -333,8 +366,13 @@ def run(cfg: dict, max_regions: Optional[int] = None, select_only: bool = False,
     log(f'[attribute] {len(cand)} candidates on {s["holdout_chroms"] or "all chromosomes"} '
         f'({cand["selection"].iloc[0] if len(cand) else "-"} selection), kept {counts}, '
         f'predicted in {time.time() - t0:.0f} s')
-    info = {'conditions': {'a': {'label': contrast.label_a, 'tracks': list(contrast.a)},
-                           'b': {'label': contrast.label_b, 'tracks': list(contrast.b)}},
+    conditions = {'b': {'label': contrast.label_b, 'tracks': list(contrast.b)}}
+    if not contrast.single:
+        conditions = {'a': {'label': contrast.label_a, 'tracks': list(contrast.a)}, **conditions}
+    labels = [contrast.label_b] if contrast.single else [contrast.label_a, contrast.label_b]
+    keys = ('min_signal', 'min_pred', 'n_max') if contrast.single else (
+        'lfc', 'fdr', 'min_signal', 'min_pred_frac', 'pseudocount', 'n_max')
+    info = {'conditions': conditions,
             'ig_target': f'mean over a condition\'s tracks of sum over bins of {s["transform"]}(model output)',
             'transform': s['transform'], 'bins': s['bins'], 'baseline': 'uniform 0.25', 'n_steps': s['n_steps'],
             'integration': 'riemann_trapezoid, captum step sizes (1/n, first and last halved)',
@@ -342,7 +380,7 @@ def run(cfg: dict, max_regions: Optional[int] = None, select_only: bool = False,
             'predictor': s['predictor'] if predictor is None else type(predictor).__name__,
             'predictor_kwargs': s['predictor_kwargs'] if predictor is None else {}, 'member': s['member'],
             'holdout_chroms': s['holdout_chroms'], 'seq_len': int(s['seq_len']), 'genome': s['genome'],
-            'selection': {k: s[k] for k in ('lfc', 'fdr', 'min_signal', 'min_pred_frac', 'pseudocount', 'n_max')},
+            'selection': {k: s[k] for k in keys},
             'regions': s['regions'], 'n_candidates': len(cand), 'kept': counts}
     (out / 'config.json').write_text(json.dumps(info, indent=2, default=str) + '\n')
     if select_only:
@@ -361,7 +399,7 @@ def run(cfg: dict, max_regions: Optional[int] = None, select_only: bool = False,
             f'{conv["complete_5pct"]:.2f}' + ('; raise n_steps' if warn else ''))
     todo = [i for i in sel if not (peaks_dir / f'{cand.at[i, "chrom"]}_{int(cand.at[i, "centre"])}.npz').exists()]
     log(f'[attribute] integrated gradients for {len(todo)} regions ({len(sel) - len(todo)} already written), '
-        f'{s["n_steps"]} steps, both conditions per pass')
+        f'{s["n_steps"]} steps, ' + ('one condition' if contrast.single else 'both conditions per pass'))
     ratios, t0 = [], time.time()
     for b0 in range(0, len(todo), int(s['batch_regions'])):
         ix = todo[b0:b0 + int(s['batch_regions'])]
@@ -377,18 +415,21 @@ def run(cfg: dict, max_regions: Optional[int] = None, select_only: bool = False,
             stem = f'{row.chrom}_{int(row.centre)}'
             meta = {'peak_id': stem, 'chrom': row.chrom, 'start': int(row.start), 'end': int(row.end),
                     'summit': int(row.centre), 'fold': s['group'], 'class': row['class'],
-                    'log2fc': float(row.log2fc), 'q': None if pd.isna(row.get('q', np.nan)) else float(row.q),
-                    'pred_diff': float(row.pred_diff),
-                    'meas_diff': float(row.meas_diff) if 'meas_diff' in cand else None,
-                    'completeness': ratio, 'celltypes': [contrast.label_a, contrast.label_b], **info}
+                    **({'pred_b': float(row.pred_b), 'meas_b': float(row.meas_b) if 'meas_b' in cand else None}
+                       if contrast.single else
+                       {'log2fc': float(row.log2fc), 'q': None if pd.isna(row.get('q', np.nan)) else float(row.q),
+                        'pred_diff': float(row.pred_diff),
+                        'meas_diff': float(row.meas_diff) if 'meas_diff' in cand else None}),
+                    'completeness': ratio, 'celltypes': labels, **info}
             meta.pop('kept', None)
             np.savez_compressed(
                 peaks_dir / f'{stem}.npz',
                 hypothetical=hyp[k].astype(np.float32), attributions=contrib.astype(np.float32),
                 sequence=xb[k].astype(np.uint8), predicted=fx[k].astype(np.float32),
                 reference=fr.astype(np.float32),
-                measured=np.array([row.get('meas_a', np.nan), row.get('meas_b', np.nan)], np.float32),
-                celltypes=np.array([contrast.label_a, contrast.label_b]),
+                measured=np.array([row.get('meas_b', np.nan)] if contrast.single else
+                                  [row.get('meas_a', np.nan), row.get('meas_b', np.nan)], np.float32),
+                celltypes=np.array(labels),
                 metadata=np.array(json.dumps(meta, default=str)))
         done = min(b0 + len(ix), len(todo))
         if done == len(ix) or done % 500 < len(ix) or done == len(todo):

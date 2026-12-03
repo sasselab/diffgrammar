@@ -11,6 +11,9 @@ A run starts in one of two ways:
 - **The attributions were made elsewhere.** `[attributions]` says where they are and `[contrasts]` names the two
   conditions. There is no `[attribute]` section (the Decima tutorial works this way).
 
+A run compares two conditions by default. To analyse output tracks each on its own, without a comparison, see
+[Single-track runs](#single-track-runs).
+
 Sections, in the order the steps use them:
 
 | Section | Step | Needed |
@@ -91,6 +94,50 @@ Without measured columns, regions are chosen on the predicted difference alone.
 | `seed` | `0` | For the convergence regions and `n_max`. |
 | `out_dir` | `<out_dir>/attributions` | Where the attributions are written. Keeping them outside `results/` lets a rerun of the rest keep them. |
 | `group` | `"heldout"` | Name of the folder level the region files are written under. |
+
+## Single-track runs
+
+Each listed track analysed on its own: what the model uses for that output, with no second condition. In
+`[attribute]`, `tracks` replaces `a`, `b` and their labels:
+
+```toml
+[attribute]
+tracks = ["HepG2", "K562"]     # each its own run
+min_signal = 0.5               # the track's measured signal at least this, where the region table has it
+min_pred = 0.5                 # and its predicted signal at least this
+n_max = 2000                   # optional: at most this many regions per track, drawn at random
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `tracks` | | The model tracks to analyse, each in its own run. |
+| `min_signal` | `0.0` | A region is kept when the track's measured signal, its column in the region table, is at least this. |
+| `min_pred` | `0.0` | The model's predicted signal of the track must also reach this. Without measured values it decides alone. |
+| `n_max` | none | At most this many kept regions per track, drawn at random. |
+
+`lfc`, `fdr`, `pseudocount` and `min_pred_frac` belong to comparisons and are not used. Everything else in the config
+applies to every track: the integrated gradients settings, `[seqlets]`, `[cluster]`, `[report]` and `[marginalize]`.
+
+Each track becomes a complete run in `<out_dir>/<track>`, with its kept regions as the set `<track>_active` and its own
+`config.toml` written there. Its attributions go to `<attribute out_dir>/<track>`. The tracks share one marginalization
+store, `<out_dir>/marginalize/store`, since it holds every model track's predictions, so a second track computes
+nothing new. Every command runs once per track, or on one with `--track`:
+
+```bash
+diffgrammar pipeline config.toml                 # every track
+diffgrammar pipeline config.toml --track HepG2   # one
+diffgrammar view config.toml --track HepG2       # same as: diffgrammar view results/HepG2/config.toml
+```
+
+In a single-track run, seqlets are called on the track's own attribution, the cut is calibrated on it, and a
+seqlet's sign says whether the motif raises (+1) or lowers (−1) the track. With attributions made elsewhere, a contrast
+with `b` and no `a` is such a run:
+
+```toml
+[contrasts.HepG2]
+b = ["HepG2"]
+label_b = "HepG2"
+```
 
 ## `[attributions]` and `[contrasts]`
 

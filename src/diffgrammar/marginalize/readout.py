@@ -55,12 +55,18 @@ def by_condition(terms: dict, tracks: Sequence[str], contrasts: Sequence, diff: 
     The track axis (last) of every array in `terms` reduced to condition columns: for each contrast the
     mean over its A tracks and over its B tracks, or with diff=True the B - A difference, taken within each
     background so its spread is paired. `tracks` names the last axis; contrasts carry name, a, b, label_a
-    and label_b (diffgrammar.Contrast). Returns the reduced dict and the columns as (contrast, label).
+    and label_b (diffgrammar.Contrast). Returns the reduced dict and the columns as (contrast, label). A single
+    contrast (B alone) gives its B column, and nothing with diff=True.
     """
     idx = {t: i for i, t in enumerate(tracks)}
     cols, labels = [], []
     for c in contrasts:
         ia, ib = [idx[t] for t in c.a], [idx[t] for t in c.b]
+        if not ia:
+            if not diff:
+                cols.append((ib, None))
+                labels.append((c.name, c.label_b))
+            continue
         if diff:
             cols.append((ia, ib))
             labels.append((c.name, f'{c.label_b} − {c.label_a}'))
@@ -71,7 +77,7 @@ def by_condition(terms: dict, tracks: Sequence[str], contrasts: Sequence, diff: 
     def reduce(x):
         x = np.asarray(x, np.float64)
         out = [x[..., i].mean(-1) if j is None else x[..., j].mean(-1) - x[..., i].mean(-1) for i, j in cols]
-        return np.stack(out, -1)
+        return np.stack(out, -1) if out else np.zeros(x.shape[:-1] + (0,))
     return {k: reduce(v) for k, v in terms.items()}, labels
 
 

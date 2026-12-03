@@ -146,6 +146,17 @@ in complexity, and 4 to 5% where they matched.
 best match each family (FIMO via memesuite-lite, both strands, p < `scan_threshold`). Seqlets say which sites the
 model uses; a scan says which sites the sequence has, and also covers regions without attributions.
 
+## Single-track runs
+
+Without a comparison, a run explains one model track on its own. Regions are kept where the track's measured signal
+reaches `min_signal` and its predicted signal `min_pred`. Each kept region is attributed for that track alone: its
+contributions add up to the predicted signal over the reference, which is the budget. Seqlets are called on that one
+attribution at a cut calibrated as in a comparison, the share of the budget at which 95% of the regions keep a
+position above it. There is no weaker condition to filter and no polarity to correct: a seqlet's sign is that of its
+own contribution, +1 where the motif raises the track and −1 where it lowers it. Clustering, JASPAR families, the
+report and the marginalization are those of a comparison, read for one track. A motif that a comparison cancels
+because it acts alike in both conditions, such as the E-box of the toy, is part of each track's own grammar here.
+
 ## Pairs against a measured differential
 
 Co-occurrence between two classes cannot say which pairs act together: the classes are chosen by the differential the

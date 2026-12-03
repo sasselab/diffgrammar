@@ -4,7 +4,8 @@ Differential motif grammar from sequence-to-function models. Give diffgrammar a 
 cell types, two genotypes, two groups of output tracks). It picks the regions the model separates between them,
 attributes each condition, finds the motif instances that drive the difference, groups them into motifs and JASPAR
 families, and, for motif pairs you name, measures how they combine in each condition by in silico marginalization.
-A browser viewer shows the result.
+A browser viewer shows the result. The same pipeline also analyses output tracks one at a time, without a
+comparison (single-track runs).
 
 ![The diffgrammar pipeline: inputs, the attribute and marginalize steps that run the model, and the seqlets, cluster, families and report steps that need only diffgrammar](docs/pipeline.svg)
 
@@ -96,11 +97,25 @@ pass the object instead: `Analysis('config.toml', predictor=pred)` (`docs/python
 Attributions made elsewhere can be read too: name them in `[attributions]` and the conditions in `[contrasts]`
 instead of `[attribute]` (`docs/config.md`).
 
+**One track at a time.** To ask what the model uses for each output on its own, without comparing two conditions,
+list the tracks in place of `a` and `b`. Each becomes its own run in `results/<track>`, and every command takes
+`--track` to pick one:
+
+```toml
+[attribute]
+tracks = ["HepG2", "K562"]
+min_signal = 0.5                   # the track's measured signal, where the region table has it
+min_pred = 0.5                     # and its predicted signal
+```
+
+A seqlet then raises or lowers its track. See "Single-track runs" in `docs/config.md`.
+
 ## Tutorials
 
 | Tutorial | What it shows | Needs |
 |---|---|---|
 | [`tutorials/toy`](tutorials/toy/tutorial.ipynb) | every step on a toy model with a planted grammar, each output checked against the answer | a CPU, about a minute |
+| [`tutorials/toy/single_tracks`](tutorials/toy/single_tracks.ipynb) | the same toy as two single-track runs: what the model uses for each output on its own | a CPU, about a minute |
 | [`tutorials/hepg2_vs_k562`](tutorials/hepg2_vs_k562/README.md) | the same steps on a public gReLU model-zoo classifier, HepG2 against K562 accessibility | a GPU and the hg38 genome |
 | [`tutorials/decima`](tutorials/decima/README.md) | a gene-expression model with 524 kb inputs (Decima), lung against heart macrophages, attributions made in the model's own environment | a GPU and a decima environment |
 

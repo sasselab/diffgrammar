@@ -7,6 +7,7 @@ dist/
 
 # run outputs and input data stay local
 results/
+results_*/
 runs/
 data/
 export_*/
