@@ -7,7 +7,7 @@ families, and, for motif pairs you name, measures how they combine in each condi
 A browser viewer shows the result. The same pipeline also analyses output tracks one at a time, without a
 comparison (single-track runs).
 
-![The diffgrammar pipeline: inputs, the attribute and marginalize steps that run the model, and the seqlets, cluster, families and report steps that need only diffgrammar](docs/pipeline.svg)
+![The diffgrammar pipeline: inputs, the attribute and marginalize steps that run the model, and the seqlets, cluster, families and report steps that need only diffgrammar](https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/images/pipeline.png)
 
 ## Install
 
@@ -114,17 +114,17 @@ A seqlet then raises or lowers its track. See "Single-track runs" in `docs/confi
 
 | Tutorial | What it shows | Needs |
 |---|---|---|
-| [`tutorials/toy`](tutorials/toy/tutorial.ipynb) | every step on a toy model with a planted grammar, each output checked against the answer | a CPU, about a minute |
-| [`tutorials/toy/single_tracks`](tutorials/toy/single_tracks.ipynb) | the same toy as two single-track runs: what the model uses for each output on its own | a CPU, about a minute |
-| [`tutorials/hepg2_vs_k562`](tutorials/hepg2_vs_k562/README.md) | the same steps on a public gReLU model-zoo classifier, HepG2 against K562 accessibility | a GPU and the hg38 genome |
-| [`tutorials/hepg2_vs_k562/single_tracks`](tutorials/hepg2_vs_k562/single_tracks.ipynb) | HepG2 and K562 each on its own with the same model, next to the comparison: what each cell line uses, shared motifs such as CTCF included | a GPU and the hg38 genome |
-| [`tutorials/decima`](tutorials/decima/README.md) | a gene-expression model with 524 kb inputs (Decima), lung against heart macrophages, attributions made in the model's own environment | a GPU and a decima environment |
+| [`tutorials/toy`](https://github.com/sasselab/diffgrammar/blob/main/tutorials/toy/tutorial.ipynb) | every step on a toy model with a planted grammar, each output checked against the answer | a CPU, about a minute |
+| [`tutorials/toy/single_tracks`](https://github.com/sasselab/diffgrammar/blob/main/tutorials/toy/single_tracks.ipynb) | the same toy as two single-track runs: what the model uses for each output on its own | a CPU, about a minute |
+| [`tutorials/hepg2_vs_k562`](https://github.com/sasselab/diffgrammar/blob/main/tutorials/hepg2_vs_k562/README.md) | the same steps on a public gReLU model-zoo classifier, HepG2 against K562 accessibility | a GPU and the hg38 genome |
+| [`tutorials/hepg2_vs_k562/single_tracks`](https://github.com/sasselab/diffgrammar/blob/main/tutorials/hepg2_vs_k562/single_tracks.ipynb) | HepG2 and K562 each on its own with the same model, next to the comparison: what each cell line uses, shared motifs such as CTCF included | a GPU and the hg38 genome |
+| [`tutorials/decima`](https://github.com/sasselab/diffgrammar/blob/main/tutorials/decima/README.md) | a gene-expression model with 524 kb inputs (Decima), lung against heart macrophages, attributions made in the model's own environment | a GPU and a decima environment |
 
 Start with the toy: it is the step-by-step guide, and its answers are known.
 
 ## Viewer
 
-![The viewer's Families page: motif families with their regions per class, and the cluster figure of the selected family](docs/images/viewer_families.png)
+![The viewer's Families page: motif families with their regions per class, and the cluster figure of the selected family](https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/images/viewer_families.png)
 
 `diffgrammar view`, in the folder of a run's config, opens the run in the browser: the motif families with their
 logos and regions down to single bases, which motifs occur together and whether that differs between the
@@ -136,10 +136,10 @@ way. See `docs/viewer.md`.
 
 | | |
 |---|---|
-| [`docs/config.md`](docs/config.md) | every config section and setting, with its default |
-| [`docs/methods.md`](docs/methods.md) | what each step computes, and the statistics of the viewer |
-| [`docs/viewer.md`](docs/viewer.md) | the viewer's pages and sharing a run |
-| [`docs/python.md`](docs/python.md) | `Analysis`, the model wrapper and the modules |
+| [`docs/config.md`](https://github.com/sasselab/diffgrammar/blob/main/docs/config.md) | every config section and setting, with its default |
+| [`docs/methods.md`](https://github.com/sasselab/diffgrammar/blob/main/docs/methods.md) | what each step computes, and the statistics of the viewer |
+| [`docs/viewer.md`](https://github.com/sasselab/diffgrammar/blob/main/docs/viewer.md) | the viewer's pages and sharing a run |
+| [`docs/python.md`](https://github.com/sasselab/diffgrammar/blob/main/docs/python.md) | `Analysis`, the model wrapper and the modules |
 
 ## Tests
 

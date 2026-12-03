@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,10 +7,21 @@ name = "diffgrammar"
 version = "0.1.0"
 description = "Differential motif grammar from sequence-to-function models: attributions of two conditions, contrast seqlets, clustering, JASPAR subfamilies and the cooperativity of motif pairs by in silico marginalization."
 readme = "README.md"
-requires-python = ">=3.10"
-license = { text = "MIT" }
+requires-python = ">=3.10,<3.13"         # numpy < 2 has no wheels for Python 3.13
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["genomics", "deep learning", "interpretability", "motifs", "attribution", "sequence-to-function"]
 authors = [{ name = "Eleni Mourouzidou" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
 dependencies = [
     "numpy>=1.26,<2",
     "scipy>=1.11",
@@ -29,6 +40,8 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/sasselab/diffgrammar"
+Documentation = "https://github.com/sasselab/diffgrammar/tree/main/docs"
+Changelog = "https://github.com/sasselab/diffgrammar/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 # diffgrammar view: a finished run in the browser
