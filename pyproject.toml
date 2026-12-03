@@ -34,7 +34,7 @@ Repository = "https://github.com/sasselab/diffgrammar"
 # diffgrammar view: a finished run in the browser
 view = ["streamlit>=1.66"]
 # the tutorial notebooks
-notebooks = ["ipykernel", "nbconvert"]
+notebooks = ["ipykernel", "ipywidgets", "nbconvert"]
 test = ["pytest>=8"]
 # gReLU model-zoo models (marginalize.predictor.grelu_zoo) and the HepG2 vs K562 tutorial; 1.0.10 runs with numpy < 2
 grelu = ["grelu==1.0.10"]
