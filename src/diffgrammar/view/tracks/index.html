@@ -1,0 +1,459 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: #ffffff; --text: #31333f; --muted: #6b6f7b; --line: #d5d7de; --chip: #f0f2f6; --accent: #ff4b4b; }
+  body.dark { --bg: #0e1117; --text: #fafafa; --muted: #a3a8b8; --line: #3d4250; --chip: #262730; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); overflow: hidden;
+               font-family: "Source Sans Pro", "Source Sans 3", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  #bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; height: 34px; font-size: 13px; overflow: hidden; }
+  #chips { display: flex; gap: 4px; overflow: hidden; flex: 1 1 auto; min-width: 0; }
+  button { font: inherit; font-size: 13px; line-height: 1.2; border: 1px solid var(--line); background: var(--bg);
+           color: var(--text); border-radius: 6px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.chip { background: var(--chip); border-color: transparent; padding: 3px 8px; }
+  button.chip:hover { border-color: var(--accent); }
+  button.chip i { font-style: normal; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  button.chip.hl { box-shadow: inset 0 0 0 2px #f2c14e; }
+  .pick { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--muted); }
+  select { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+           border-radius: 6px; padding: 2px 4px; cursor: pointer; }
+  select:hover { border-color: var(--accent); }
+  .switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap; }
+  .switch input { appearance: none; -webkit-appearance: none; width: 28px; height: 16px; border-radius: 8px; margin: 0;
+                  background: #c3c6cf; position: relative; cursor: pointer; transition: background 0.15s; }
+  .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+                         border-radius: 50%; background: #ffffff; transition: left 0.15s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::after { left: 14px; }
+  #where { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  canvas { display: block; cursor: grab; touch-action: none; }
+  canvas.drag { cursor: grabbing; }
+  #tip { position: fixed; pointer-events: none; display: none; z-index: 2; white-space: nowrap; font-size: 12px;
+         line-height: 1.4; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
+         background: var(--bg); color: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+  #tip .k { color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="out" title="Zoom out (or the wheel, or a double click with Shift)">&minus;</button>
+  <button id="in" title="Zoom in (or the wheel, or a double click)">+</button>
+  <button id="region" title="The region itself">Region</button>
+  <button id="all" title="The whole input">Whole input</button>
+  <span id="chips"></span>
+  <label class="pick" title="What colours the seqlets: their motif's subfamily, family or cluster, or the condition they are stronger in">Colour<select id="color"></select></label>
+  <label class="switch" title="One contribution scale for every track, else one per track"><input type="checkbox" id="share" checked>One scale</label>
+  <span id="where"></span>
+</div>
+<canvas id="cv"></canvas>
+<div id="tip"></div>
+<script type="application/json" id="data">/*DATA*/{}</script>
+<script>
+(function () {
+  'use strict';
+  const D = JSON.parse(document.getElementById('data').textContent);
+  if (D.dark) document.body.classList.add('dark');
+  const L = D.length, seq = D.seq, lay = D.layout;
+  const LEFT = 112, RIGHT = 14, LETTER_PPB = 3, MIN_BP = 12;
+  const TEXT = D.dark ? '#fafafa' : '#31333f', MUTED = D.dark ? '#a3a8b8' : '#6b6f7b';
+  const RULE = D.dark ? '#8a8f9c' : '#31333f', GUIDE = D.dark ? 'rgba(250,250,250,0.35)' : 'rgba(49,51,63,0.3)';
+  const SHADE = D.dark ? 'rgba(160,160,160,0.16)' : 'rgba(153,153,153,0.16)', SHADE_HL = 'rgba(242,193,78,0.38)';
+
+  function decode(b64) {
+    const bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new Float32Array(u8.buffer);
+  }
+  const tracks = D.tracks.map(t => Object.assign({}, t, {v: decode(t.values)}));
+  const CMAP = D.colors || {}, GREY = D.dark ? '#6b7080' : '#cfcfcf';
+  let colorBy = D.color_by || 'sign';
+  function colOf(q) {
+    if (colorBy === 'sign') return q.sign > 0 ? D.color_b : q.sign < 0 ? D.color_a : '#9a9a9a';
+    const k = colorBy === 'cluster' ? String(q.cluster) : q[colorBy];
+    return (k != null && CMAP[colorBy][k]) || GREY;
+  }
+  const glyphs = {};
+  for (const b of Object.keys(D.glyphs)) glyphs[b] = new Path2D(D.glyphs[b]);
+  const seqlets = D.seqlets;
+  const S = D.scan;                          // the sequence scan's hits as rows below the tracks, or null
+  const scanRow = S ? {} : null;
+  if (S) S.families.forEach((f, k) => { scanRow[f] = k; });
+
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), tip = document.getElementById('tip');
+  const where = document.getElementById('where');
+  let W = 0, dpr = 1, x0 = 0, x1 = L, share = true, hover = null, drag = null;
+  const scanH = () => (S ? lay.gap + lay.scan_head + S.families.length * lay.scan_row : 0);
+  const height = () => lay.lane + tracks.length * lay.track + (tracks.length - 1) * lay.gap + scanH() + lay.axis;
+  const px = i => LEFT + (i - x0) * W / (x1 - x0);
+  const top = k => lay.lane + k * (lay.track + lay.gap);
+  const g0 = D.genomic ? D.genomic[1] : 0;
+  const fmt = v => (Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(2));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const pos = i => (D.genomic ? `${D.genomic[0]}:${(g0 + i).toLocaleString('en-US')}` : `${i.toLocaleString('en-US')} bp`);
+  const span = q => (D.genomic ? `${D.genomic[0]}:${(g0 + q.start).toLocaleString('en-US')}\u2013${(g0 + q.end - 1).toLocaleString('en-US')}`
+                               : `${q.start.toLocaleString('en-US')}\u2013${(q.end - 1).toLocaleString('en-US')} bp`);
+  const num = v => String(+v.toPrecision(3)).replace('-', '\u2212');
+
+  function nice(v) {                         // the largest of 1, 2, 5 x 10^k not above v
+    const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p;
+    return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p;
+  }
+
+  function setWindow(a, b) {
+    const w = Math.min(Math.max(b - a, MIN_BP), L);
+    a = Math.min(Math.max(a, 0), L - w);
+    x0 = a; x1 = a + w;
+    draw();
+  }
+  function zoomAt(f, at) {                   // f < 1 zooms in, keeping input position `at` where it is
+    const w = (x1 - x0) * f, r = (at - x0) / (x1 - x0);
+    setWindow(at - r * w, at - r * w + w);
+  }
+  function focus(q) {                        // a seqlet at letter resolution, with some sequence around it
+    const c = (q.start + q.end) / 2, w = Math.max(W / (LETTER_PPB + 3), q.end - q.start + 16);
+    setWindow(c - w / 2, c + w / 2);
+  }
+
+  function resize() {
+    const cssW = Math.max(320, document.documentElement.clientWidth);
+    dpr = window.devicePixelRatio || 1;
+    cv.style.width = cssW + 'px';
+    cv.style.height = height() + 'px';
+    cv.width = Math.round(cssW * dpr);
+    cv.height = Math.round(height() * dpr);
+    W = cssW - LEFT - RIGHT;
+    draw();
+  }
+
+  function scales(i0, i1) {                  // per track the largest |contribution| in view
+    const m = tracks.map(t => {
+      let a = 0;
+      for (let i = i0; i < i1; i++) { const v = Math.abs(t.v[i]); if (v > a) a = v; }
+      return a || 1;
+    });
+    const all = Math.max.apply(null, m);
+    return m.map(v => (share ? all : v) * 1.08);
+  }
+
+  function letters(t, i0, i1, mid, s, ppb) {
+    const w = ppb * 0.92, pad = (ppb - w) / 2;
+    for (let i = i0; i < i1; i++) {
+      const v = t.v[i], g = glyphs[seq[i]];
+      if (!v) continue;
+      const x = px(i) + pad, h = v * s;
+      if (!g) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = MUTED;
+        ctx.fillRect(x, h > 0 ? mid - h : mid, w, Math.abs(h));
+        continue;
+      }
+      ctx.setTransform(dpr * w, 0, 0, -dpr * h, dpr * x, dpr * mid);   // the unit glyph, stretched to the value
+      ctx.fillStyle = D.base_colors[seq[i]];
+      ctx.fill(g);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function bars(t, i0, i1, mid, s, ppb) {
+    const up = new Path2D(), down = new Path2D(), w = Math.max(ppb - (ppb >= 4 ? 1 : 0), 1);
+    for (let i = i0; i < i1; i++) {
+      const v = t.v[i];
+      if (v > 0) up.rect(px(i), mid - v * s, w, v * s);
+      else if (v < 0) down.rect(px(i), mid, w, -v * s);
+    }
+    ctx.fillStyle = t.pos; ctx.fill(up);
+    ctx.fillStyle = t.neg; ctx.fill(down);
+  }
+
+  function envelope(t, mid, s, ppb) {         // several bases per pixel: each pixel's largest and smallest
+    const up = new Path2D(), down = new Path2D(), bpp = 1 / ppb;
+    for (let p = 0; p < W; p++) {
+      const a = Math.max(0, Math.floor(x0 + p * bpp)), b = Math.min(L, Math.max(a + 1, Math.floor(x0 + (p + 1) * bpp)));
+      let hi = 0, lo = 0;
+      for (let i = a; i < b; i++) { const v = t.v[i]; if (v > hi) hi = v; else if (v < lo) lo = v; }
+      if (hi > 0) up.rect(LEFT + p, mid - hi * s, 1, hi * s);
+      if (lo < 0) down.rect(LEFT + p, mid, 1, -lo * s);
+    }
+    ctx.fillStyle = t.pos; ctx.fill(up);
+    ctx.fillStyle = t.neg; ctx.fill(down);
+  }
+
+  function lane() {                           // the seqlets along the top, named where the names fit
+    const y = lay.lane - 13, inView = seqlets.filter(q => q.end > x0 && q.start < x1);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(LEFT, 0, W, lay.lane); ctx.clip();
+    for (const q of inView) {
+      const a = px(q.start), b = Math.max(px(q.end), a + 3);
+      ctx.fillStyle = colOf(q);
+      ctx.fillRect(a, y, b - a, 8);
+      if (q.hl) { ctx.strokeStyle = '#d99a04'; ctx.lineWidth = 1.5; ctx.strokeRect(a - 1, y - 1, b - a + 2, 10); }
+    }
+    const rows = [[], []];
+    for (const q of inView.slice().sort((p, q) => Math.abs(q.mot_max) - Math.abs(p.mot_max))) {
+      ctx.font = (q.hl ? 'bold ' : '') + '11px sans-serif';
+      const c = (px(q.start) + px(q.end)) / 2, half = ctx.measureText(q.name).width / 2 + 4;
+      const row = rows.findIndex(r => r.every(([lo, hi]) => c + half < lo || c - half > hi));
+      if (row < 0) continue;
+      rows[row].push([c - half, c + half]);
+      ctx.fillStyle = q.hl ? TEXT : MUTED;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.fillText(q.name, c, row === 0 ? y - 4 : y - 18);
+    }
+    ctx.restore();
+  }
+
+  const scanTop = () => top(tracks.length - 1) + lay.track + lay.gap;
+
+  function mark(shape, x, y, r, col) {        // a scan hit's shape, filled in its family's colour
+    ctx.beginPath();
+    if (shape === 'square') ctx.rect(x - r * 0.85, y - r * 0.85, r * 1.7, r * 1.7);
+    else if (shape === 'diamond') { ctx.moveTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.2, y); ctx.lineTo(x, y + r * 1.2); ctx.lineTo(x - r * 1.2, y); ctx.closePath(); }
+    else if (shape === 'triangle-up') { ctx.moveTo(x, y - r * 1.15); ctx.lineTo(x + r, y + r * 0.85); ctx.lineTo(x - r, y + r * 0.85); ctx.closePath(); }
+    else if (shape === 'triangle-down') { ctx.moveTo(x, y + r * 1.15); ctx.lineTo(x + r, y - r * 0.85); ctx.lineTo(x - r, y - r * 0.85); ctx.closePath(); }
+    else if (shape === 'triangle-right') { ctx.moveTo(x + r * 1.15, y); ctx.lineTo(x - r * 0.85, y + r); ctx.lineTo(x - r * 0.85, y - r); ctx.closePath(); }
+    else if (shape === 'triangle-left') { ctx.moveTo(x - r * 1.15, y); ctx.lineTo(x + r * 0.85, y + r); ctx.lineTo(x + r * 0.85, y - r); ctx.closePath(); }
+    else if (shape === 'cross') {
+      const t = r * 0.45;
+      ctx.moveTo(x - t, y - r); ctx.lineTo(x + t, y - r); ctx.lineTo(x + t, y - t); ctx.lineTo(x + r, y - t);
+      ctx.lineTo(x + r, y + t); ctx.lineTo(x + t, y + t); ctx.lineTo(x + t, y + r); ctx.lineTo(x - t, y + r);
+      ctx.lineTo(x - t, y + t); ctx.lineTo(x - r, y + t); ctx.lineTo(x - r, y - t); ctx.lineTo(x - t, y - t);
+      ctx.closePath();
+    } else ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = D.dark ? '#0e1117' : '#333333'; ctx.lineWidth = 0.5; ctx.stroke();
+  }
+
+  function scan() {                           // the scan's hits, one row per family, below the tracks
+    const y0 = scanTop();
+    ctx.fillStyle = MUTED; ctx.font = '11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillText(`Motifs by scanning the sequence (JASPAR, p < ${S.threshold})`, 4, y0 + lay.scan_head - 6);
+    const rows = y0 + lay.scan_head;
+    S.families.forEach((f, k) => {
+      const yc = rows + k * lay.scan_row + lay.scan_row / 2;
+      ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = S.colors[f] || MUTED;
+      let name = f;
+      while (name.length > 2 && ctx.measureText(name).width > LEFT - 10) name = name.slice(0, -2) + '…';
+      ctx.fillText(name, LEFT - 7, yc);
+    });
+    ctx.save();
+    ctx.beginPath(); ctx.rect(LEFT, rows, W, S.families.length * lay.scan_row); ctx.clip();
+    const lo = px(Math.max(S.window[0], x0)), hi = px(Math.min(S.window[1], x1));
+    ctx.fillStyle = D.dark ? 'rgba(163,168,184,0.3)' : 'rgba(107,111,123,0.22)';
+    for (let k = 0; k < S.families.length; k++) {       // the scanned window, a rule per row
+      if (hi > lo) ctx.fillRect(lo, rows + k * lay.scan_row + lay.scan_row / 2 - 0.75, hi - lo, 1.5);
+    }
+    for (const h of S.hits) {
+      if (h.end <= x0 || h.start >= x1) continue;
+      const yc = rows + scanRow[h.family] * lay.scan_row + lay.scan_row / 2;
+      const a = px(h.start), b = px(h.end), col = S.colors[h.family] || GREY;
+      ctx.globalAlpha = 0.35; ctx.fillStyle = col;
+      ctx.fillRect(a, yc - 2, Math.max(b - a, 1), 4);   // the span it covers
+      ctx.globalAlpha = 0.9;
+      mark(S.shapes[h.key] || 'circle', (a + b) / 2, yc, 4.5, col);
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  function axis(bottom) {
+    ctx.strokeStyle = RULE; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(LEFT, bottom + 0.5); ctx.lineTo(LEFT + W, bottom + 0.5); ctx.stroke();
+    const span = x1 - x0, raw = span / Math.max(2, W / 110);
+    const p10 = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 5, 10].map(m => m * p10).find(v => v >= raw);
+    ctx.fillStyle = TEXT; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (let g = Math.ceil((g0 + x0) / step) * step; g < g0 + x1; g += step) {
+      const x = px(g - g0 + 0.5);
+      if (x < LEFT || x > LEFT + W) continue;
+      ctx.beginPath(); ctx.moveTo(x + 0.5, bottom); ctx.lineTo(x + 0.5, bottom + 4); ctx.stroke();
+      ctx.fillText(g.toLocaleString('en-US'), x, bottom + 6);
+    }
+    ctx.fillStyle = MUTED;
+    ctx.fillText(D.genomic ? `${D.genomic[0]} (bp)` : 'Input position (bp)', LEFT + W / 2, bottom + 22);
+  }
+
+  function draw() {
+    if (W <= 0) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cv.width / dpr, cv.height / dpr);
+    const ppb = W / (x1 - x0), i0 = Math.max(0, Math.floor(x0)), i1 = Math.min(L, Math.ceil(x1));
+    const ymax = scales(i0, i1);
+    tracks.forEach((t, k) => {
+      const y = top(k), mid = y + lay.track / 2, s = (lay.track / 2) / ymax[k];
+      ctx.save();
+      ctx.beginPath(); ctx.rect(LEFT, y, W, lay.track); ctx.clip();
+      for (const q of seqlets) {
+        if (q.end <= x0 || q.start >= x1) continue;
+        ctx.fillStyle = q.hl ? SHADE_HL : SHADE;
+        ctx.fillRect(px(q.start), y, px(q.end) - px(q.start), lay.track);
+      }
+      if (ppb >= LETTER_PPB) letters(t, i0, i1, mid, s, ppb);
+      else if (ppb >= 1) bars(t, i0, i1, mid, s, ppb);
+      else envelope(t, mid, s, ppb);
+      if (t.cut != null && t.cut * s < lay.track / 2) {        // the seqlet cut, dotted
+        ctx.strokeStyle = MUTED; ctx.lineWidth = 0.8; ctx.setLineDash([2, 3]);
+        for (const c of [t.cut, -t.cut]) {
+          ctx.beginPath(); ctx.moveTo(LEFT, mid - c * s + 0.5); ctx.lineTo(LEFT + W, mid - c * s + 0.5); ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+      ctx.strokeStyle = RULE; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(LEFT, mid + 0.5); ctx.lineTo(LEFT + W, mid + 0.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(LEFT - 0.5, y); ctx.lineTo(LEFT - 0.5, y + lay.track); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = 'bold 12px sans-serif';
+      ctx.fillStyle = t.label || TEXT;
+      let name = t.name;                       // beside the zero line, shortened to the margin
+      while (name.length > 2 && ctx.measureText(name).width > LEFT - 14) name = name.slice(0, -2) + '\u2026';
+      ctx.fillText(name, 4, mid);
+      const tick = nice(ymax[k] / 1.08);
+      ctx.font = '11px sans-serif'; ctx.fillStyle = MUTED; ctx.textAlign = 'right';
+      for (const v of [tick, 0, -tick]) {
+        const yy = mid - v * s;
+        if (v) ctx.fillText(num(v), LEFT - 7, yy);
+        ctx.beginPath(); ctx.moveTo(LEFT - 4, yy + 0.5); ctx.lineTo(LEFT, yy + 0.5); ctx.stroke();
+      }
+    });
+    lane();
+    if (S) scan();
+    const bottom = top(tracks.length - 1) + lay.track + scanH() + 4;
+    axis(bottom);
+    if (hover != null && hover >= i0 && hover < i1) {
+      ctx.fillStyle = GUIDE;
+      ctx.fillRect(px(hover + 0.5) - 0.5, lay.lane - 2, 1, bottom - lay.lane + 2);
+    }
+    const a = Math.floor(x0), b = Math.ceil(x1);
+    where.textContent = (D.genomic ? `${D.genomic[0]}:${(g0 + a).toLocaleString('en-US')}-${(g0 + b).toLocaleString('en-US')}`
+                         : `${a.toLocaleString('en-US')}-${b.toLocaleString('en-US')}`) + ` · ${(b - a).toLocaleString('en-US')} bp`;
+  }
+
+  function place(e) {
+    tip.style.display = 'block';
+    const r = tip.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    tip.style.left = Math.max(4, e.clientX + 14 + r.width > vw ? e.clientX - 14 - r.width : e.clientX + 14) + 'px';
+    tip.style.top = Math.max(4, Math.min(e.clientY + 14, vh - r.height - 4)) + 'px';
+  }
+
+  function showTip(e, i) {
+    let h = `<b>${esc(pos(i))}</b> <span class="k">base</span> ${esc(seq[i])}`;
+    for (const t of tracks) h += `<br><span style="color:${t.label || 'inherit'}">${esc(t.name)}</span> ${fmt(t.v[i])}`;
+    for (const q of seqlets.filter(q => q.start <= i && i < q.end)) {
+      h += `<br><i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;background:${colOf(q)}"></i>`
+         + `<b>${esc(q.name)}</b> <span class="k">cl${q.cluster}${q.subfamily ? ', ' + esc(q.subfamily) : ''}, `
+         + `${esc(span(q))}</span><br>`
+         + (q.sign ? `<span class="k">stronger in</span> ${esc(q.sign > 0 ? D.label_b : D.label_a)} <span class="k">mot_max</span> ${fmt(q.mot_max)}`
+                   : `<span class="k">equal in both</span>`)
+         + (q.a != null ? ` <span class="k">${esc(D.label_a)}</span> ${fmt(q.a)}` : '')
+         + (q.b != null ? ` <span class="k">${esc(D.label_b)}</span> ${fmt(q.b)}` : '')
+         + (q.tracks ? `<br><span class="k">found on</span> ${esc(q.tracks)}` : '');
+    }
+    tip.innerHTML = h;
+    place(e);
+  }
+
+  function scanRowAt(my) {                     // the family row under the mouse, or -1
+    if (!S) return -1;
+    const k = Math.floor((my - scanTop() - lay.scan_head) / lay.scan_row);
+    return my >= scanTop() + lay.scan_head && k >= 0 && k < S.families.length ? k : -1;
+  }
+
+  function showScanTip(e, k, mx) {             // the row's hits under the mouse, every one
+    const f = S.families[k];
+    const hs = S.hits.filter(h => h.family === f && mx >= px(h.start) - 5 && mx <= px(h.end) + 5);
+    if (!hs.length) { tip.style.display = 'none'; return; }
+    let h = '';
+    for (const q of hs) {
+      h += (h ? '<br>' : '')
+         + `<i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;background:${S.colors[q.family] || GREY}"></i>`
+         + `<b>${esc(q.key)}</b> <span class="k">${esc(q.family)}, ${esc(span(q))}</span><br>`
+         + `<span class="k">matrix</span> ${esc(q.matrix)} <span class="k">strand</span> ${esc(q.strand)} `
+         + `<span class="k">score</span> ${fmt(q.score)} <span class="k">p</span> ${q.p.toExponential(1)}`;
+    }
+    tip.innerHTML = h;
+    place(e);
+  }
+
+  function at(e) {                             // the input position under the mouse, as a float
+    const r = cv.getBoundingClientRect();
+    return x0 + Math.min(Math.max((e.clientX - r.left - LEFT) / W, 0), 1) * (x1 - x0);
+  }
+
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {          // sideways on a trackpad: move
+      const d = e.deltaX / W * (x1 - x0);
+      setWindow(x0 + d, x1 + d);
+    } else {
+      zoomAt(Math.exp((e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY) * 0.0015), at(e));
+    }
+  }, {passive: false});
+  cv.addEventListener('dblclick', e => zoomAt(e.shiftKey ? 2 : 0.5, at(e)));
+  cv.addEventListener('mousedown', e => { drag = {x: e.clientX, a: x0, b: x1}; cv.classList.add('drag'); tip.style.display = 'none'; });
+  window.addEventListener('mouseup', () => { drag = null; cv.classList.remove('drag'); });
+  window.addEventListener('mousemove', e => {
+    if (drag) {
+      const d = (e.clientX - drag.x) / W * (drag.b - drag.a);
+      setWindow(drag.a - d, drag.b - d);
+      return;
+    }
+    const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const inside = e.target === cv && mx >= LEFT && mx <= LEFT + W && my >= 0 && my <= height() - lay.axis;
+    const i = inside ? Math.min(L - 1, Math.floor(at(e))) : null;
+    if (i !== hover) { hover = i; draw(); }
+    const k = inside ? scanRowAt(my) : -1;
+    if (i == null) tip.style.display = 'none';
+    else if (k >= 0) showScanTip(e, k, mx);
+    else showTip(e, i);
+  });
+  cv.addEventListener('mouseleave', () => { if (!drag) { hover = null; tip.style.display = 'none'; draw(); } });
+
+  const centre = () => (x0 + x1) / 2;
+  document.getElementById('in').onclick = () => zoomAt(0.5, centre());
+  document.getElementById('out').onclick = () => zoomAt(2, centre());
+  document.getElementById('all').onclick = () => setWindow(0, L);
+  const reg = document.getElementById('region');
+  if (D.region) reg.onclick = () => setWindow(D.region[0], D.region[1]); else reg.style.display = 'none';
+  document.getElementById('share').onchange = e => { share = e.target.checked; draw(); };
+  const sel = document.getElementById('color'), names = {subfamily: 'Subfamily', family: 'Family', cluster: 'Cluster', sign: 'Direction'};
+  for (const k of ['subfamily', 'family', 'cluster'].filter(k => CMAP[k]).concat(['sign'])) {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = names[k];
+    sel.appendChild(o);
+  }
+  try { const v = localStorage.getItem('seqletColorBy'); if (v === 'sign' || CMAP[v]) colorBy = v; } catch (e) {}
+  sel.value = colorBy;
+  sel.onchange = () => {
+    colorBy = sel.value;
+    try { localStorage.setItem('seqletColorBy', colorBy); } catch (e) {}
+    fillChips(); draw();
+  };
+  const chips = document.getElementById('chips');
+  const strongest = seqlets.map((q, k) => k).sort((a, b) => Math.abs(seqlets[b].mot_max) - Math.abs(seqlets[a].mot_max));
+  function fillChips() {                     // the strongest seqlets as buttons, in input order, as many as fit
+    for (let n = Math.min(D.chips, strongest.length); n >= 0; n--) {
+      chips.textContent = '';
+      for (const k of strongest.slice(0, n).sort((a, b) => seqlets[a].start - seqlets[b].start)) {
+        const q = seqlets[k], btn = document.createElement('button');
+        btn.className = 'chip' + (q.hl ? ' hl' : '');
+        btn.title = `Zoom to ${q.name}, ${span(q)}`;
+        btn.innerHTML = `<i style="background:${colOf(q)}"></i>${esc(q.name)}`;
+        btn.onclick = () => focus(q);
+        chips.appendChild(btn);
+      }
+      if (chips.scrollWidth <= chips.clientWidth) return;
+    }
+  }
+
+  window.addEventListener('resize', () => { const a = x0, b = x1; fillChips(); resize(); setWindow(a, b); });
+  fillChips();
+  resize();
+  if (D.focus != null) focus(seqlets[D.focus]);
+  else if (D.region) setWindow(D.region[0], D.region[1]);
+  else setWindow(0, L);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+# Decima, ENCODE macrophages: lung (6 pseudobulks) against heart (4), one study and one protocol. The attributions are
+# made by attribute_genes.py in the decima environment (README.md); this config runs diffgrammar on them:
+#
+#   diffgrammar pipeline config.toml
+#   diffgrammar view
+#
+# A run on attributions made elsewhere names them in [attributions] and the conditions in [contrasts] instead of
+# an [attribute] section (docs/config.md). Settings not written here keep their defaults.
+
+[run]
+name = "decima_macrophage_lung_vs_heart"
+out_dir = "results"
+device = "cuda"
+tss_position = 163840                 # where Decima puts each gene's TSS in its input; the viewer places elements
+                                      # relative to it
+
+# Where the attributions are and how to read them: one npz per gene, in the layout diffgrammar attribute writes.
+[attributions]
+adapter = "peak_npz"
+root = "runs/macrophage_lung_vs_heart/attributions_qc"   # the genes whose contributions add up (attribute_genes.py qc)
+pattern = "genes/*.npz"
+set_field = "class"                 # the field of each file's metadata that names its set: heart_high or lung_high
+
+# The contrast: condition B (lung) minus condition A (heart), each the attribution tracks of that name.
+[contrasts.expression]
+label_a = "heart"
+label_b = "lung"
+a = ["heart"]
+b = ["lung"]
+
+[report]
+min_cluster_size = 5
+sets = ["heart_high", "lung_high"]
+set_labels = { heart_high = "Heart-high", lung_high = "Lung-high" }
+color_a = "#AA4499"                 # heart
+color_b = "#44AA99"                 # lung

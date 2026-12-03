@@ -1,0 +1,18 @@
+# One environment for the pipeline, the viewer, the tests and the tutorials, gReLU models included.
+# From the repository root:
+#
+#   conda env create -f environment.yml
+#   conda activate diffgrammar
+#   python -m ipykernel install --user --name diffgrammar --display-name diffgrammar
+#
+# The torch wheel is the CUDA 12.8 build; on a machine without a GPU, change cu128 to cpu.
+name: diffgrammar
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu128
+      - torch==2.8.*
+      - -e .[view,grelu,notebooks,test]

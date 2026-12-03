@@ -1,0 +1,61 @@
+# HepG2 against K562, differential chromatin accessibility, read through a public model: the gReLU model-zoo
+# classifier `binary_atac_cell_lines` (Enformer trunk, 200 bp input, seven cell lines, ENCODE ATAC-seq).
+# In the diffgrammar environment (it has gReLU), in this folder:
+#
+#   ln -s /path/to/hg38.fa data/hg38.fa     # and its .fai, or set `genome` below to your copy
+#   python prepare_data.py                  # data/regions.csv and data/holdout.json
+#   diffgrammar pipeline config.toml        # attribution about 25 min on a GPU, the rest a few minutes
+#   diffgrammar view
+#
+# Relative paths are resolved against this file's folder. Settings not written here keep their defaults
+# (docs/config.md).
+
+[run]
+name = "hepg2_vs_k562"
+out_dir = "results"
+device = "cuda"
+
+# The model, the regions, and the two conditions as model output tracks. The attributions (one per condition, named
+# by its label) and the contrast HepG2 minus K562 follow from this section.
+[attribute]
+predictor = "diffgrammar.marginalize.predictor:grelu_zoo"        # any gReLU model-zoo model, by project
+predictor_kwargs = { project = "binary_atac_cell_lines", batch_size = 512 }
+regions = "data/regions.csv"        # 454,774 regions with the measured, binarized label of each cell line
+genome = "data/hg38.fa"
+seq_len = 200
+a = ["K562"]
+b = ["HepG2"]
+label_a = "K562"
+label_b = "HepG2"
+transform = "sigmoid"               # the model outputs logits; the attributed target is the predicted probability
+holdout_chroms = ["chr10", "chr11"] # gReLU's default validation and test chromosomes, checked in data/holdout.json
+n_steps = 2000                      # this model needs 2,000: at 200 the attributions are 19% off a 4,000-step
+                                    # reference, at 2,000 1.5%; every run checks n_steps against twice as many
+batch_regions = 32                  # regions per integrated-gradients batch (GPU memory)
+lfc = 1.0                           # labels are 0 / 1, pseudocount 1: specific to one cell line, not the other
+min_signal = 0.5                    # the measured label of the favoured cell line is at least 0.5
+min_pred_frac = 0.4                 # and the model predicts the difference, at least 0.4 in probability
+out_dir = "data/attributions"       # the attributions, kept apart from results/ so a rerun of the rest keeps them
+
+[report]
+min_cluster_size = 10
+sets = ["K562_high", "HepG2_high"]
+set_labels = { K562_high = "K562-high", HepG2_high = "HepG2-high" }
+color_a = "#882255"                 # K562
+color_b = "#117733"                 # HepG2
+
+# Pairs of each lineage's motifs, as [anchor, partner]. Each sequence is the consensus of the JASPAR 2024 matrix named
+# beside it (positions below 0.5 bits as N, two-base positions as IUPAC codes).
+[marginalize]
+pairs = [["HNF4A", "FOXA2"], ["HNF1A", "FOXA2"], ["CEBPB", "FOXA2"], ["GATA", "AP1"], ["GATA", "KLF1"]]
+scans = ["line", "heatmap"]
+prediction_space = "logit"          # the model's output space; cooperativity is read on the logit scale
+
+[marginalize.motifs]
+HNF4A = "RGTCCAAAGGTCA"             # MA1494.2
+FOXA2 = "GTAAACA"                   # MA0047.4
+HNF1A = "RTTAATNATTAAC"             # MA0046.3
+CEBPB = "ATTGCGCAAT"                # MA0466.4
+GATA = "TTATCW"                     # the GATA half of GATA1::TAL1, MA0140.3
+AP1 = "RTGACTCA"                    # FOSL2, MA0478.2
+KLF1 = "GGGYGGGG"                   # MA0493.3

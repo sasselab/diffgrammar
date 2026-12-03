@@ -1,0 +1,232 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; font-family: sans-serif; background: transparent; }
+  #net { width: 100%; height: 600px; border: 1px solid #dddddd; border-radius: 6px; box-sizing: border-box; }
+  #hint { position: absolute; left: 10px; top: 8px; font-size: 11px; color: #666666; background: rgba(255,255,255,.85);
+          padding: 2px 6px; border-radius: 4px; pointer-events: none; }
+  #err { color: #b00020; font-size: 12px; padding: 6px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="net"></div>
+<div id="hint">click: unfold / fold &nbsp;·&nbsp; ctrl-click: select several &nbsp;·&nbsp; drag, wheel to zoom, hover for numbers</div>
+<div id="err"></div>
+<script>
+(function () {
+  var STEP = 15;
+  var S = { seq: 0, version: null, graph: null, net: null, nodes: null, edges: null, byId: {}, edgeById: {},
+            expanded: {}, reasons: {}, batch: {}, lit: [] };
+  var errBox = document.getElementById('err');
+
+  function send(type, data) {
+    var m = { isStreamlitMessage: true, type: type };
+    for (var k in data) { m[k] = data[k]; }
+    window.parent.postMessage(m, '*');
+  }
+  function setValue(v) { S.seq += 1; v.seq = S.seq; send('streamlit:setComponentValue', { value: v, dataType: 'json' }); }
+  function setHeight(h) { send('streamlit:setFrameHeight', { height: h }); }
+  window.onerror = function (msg, src, line) { errBox.textContent = 'network: ' + msg + ' (line ' + line + ')'; return false; };
+
+  function mix(hex, t) {               // towards white by t
+    var c = hex.replace('#', '');
+    if (c.length !== 6) { return hex; }
+    var r = parseInt(c.substr(0, 2), 16), g = parseInt(c.substr(2, 2), 16), b = parseInt(c.substr(4, 2), 16);
+    var f = function (x) { return Math.round(x + (255 - x) * t).toString(16).padStart(2, '0'); };
+    return '#' + f(r) + f(g) + f(b);
+  }
+  function dark(hex) { return mix(hex, -0.25); }
+
+  function visNode(n, near) {
+    var v = { id: n.id, title: n.title || '' };
+    if (n.kind === 'class') {
+      v.shape = 'circle'; v.label = n.label; v.widthConstraint = { minimum: 96 };
+      v.color = { background: n.color, border: n.color, highlight: { background: n.color, border: '#222222' } };
+      v.font = { color: 'white', size: 15, face: 'sans-serif' };
+      v.fixed = true; v.x = S.graph.sets.indexOf(n.set) === 0 ? -380 : 380; v.y = 0;
+    } else if (n.kind === 'motif') {
+      v.shape = 'dot'; v.size = n.size; v.label = n.label;
+      v.color = { background: n.color, border: dark(n.color), highlight: { background: n.color, border: '#222222' } };
+      v.font = { size: 13, color: '#222222', strokeWidth: 3, strokeColor: '#ffffff' };
+    } else if (n.kind === 'region') {
+      v.shape = 'dot'; v.size = 6;
+      v.color = { background: mix(n.color, 0.45), border: n.color, highlight: { background: n.color, border: '#222222' } };
+    } else {                               // 'more'
+      v.shape = 'box'; v.label = n.label; v.font = { size: 11, color: '#444444' };
+      v.color = { background: '#f0f0f0', border: '#bbbbbb', highlight: { background: '#e0e0e0', border: '#888888' } };
+    }
+    if (near && S.net) {
+      var p = S.net.getPositions([near])[near];
+      if (p) { v.x = p.x + (Math.random() - 0.5) * 80; v.y = p.y + (Math.random() - 0.5) * 80; }
+    }
+    return v;
+  }
+
+  function visEdge(e) {
+    var v = { id: e.id, from: e.from, to: e.to, title: e.title || '' };
+    if (e.kind === 'usage') {
+      v.width = e.width; v.color = { color: e.color, opacity: 0.35, highlight: e.color }; v.smooth = false;
+    } else if (e.kind === 'co') {
+      v.width = e.width; v.color = { color: e.color, opacity: 0.9, highlight: '#222222' }; v.dashes = !!e.dashes;
+      v.smooth = { type: S.graph.sets.indexOf(e.set) === 0 ? 'curvedCW' : 'curvedCCW', roundness: 0.18 };
+    } else {
+      v.width = 0.6; v.color = { color: '#c8c8c8', opacity: 0.9, highlight: '#222222' }; v.smooth = false;
+      if (e.dashes) { v.dashes = true; }
+    }
+    return v;
+  }
+
+  function shown(id) { return S.nodes.get(id) !== null; }
+  function addReason(id, why) { if (!S.reasons[id]) { S.reasons[id] = {}; } S.reasons[id][why] = true; }
+  function showNode(id, why, near) {
+    var n = S.byId[id];
+    if (!n) { return; }
+    if (why) { addReason(id, why); }
+    if (!shown(id)) { S.nodes.add(visNode(n, near)); }
+  }
+  function addEdge(e) { if (S.edges.get(e.id) === null && shown(e.from) && shown(e.to)) { S.edges.add(visEdge(e)); } }
+  function connect() { var es = S.graph.edges; for (var i = 0; i < es.length; i++) { addEdge(es[i]); } }
+  function removeNode(id) {
+    if (!shown(id)) { return; }
+    S.edges.remove(S.net.getConnectedEdges(id));
+    S.nodes.remove(id);
+  }
+
+  function unfoldRegions(batchKey, why, list, attached, step) {
+    var done = S.batch[batchKey] || 0;
+    var next = list.slice(done, done + step);
+    for (var i = 0; i < next.length; i++) {
+      var rid = 'r:' + next[i];
+      showNode(rid, why, attached[0]);
+      for (var j = 0; j < attached.length; j++) {
+        addEdge({ id: 'h:' + attached[j] + '|' + rid, from: attached[j], to: rid, kind: 'has' });
+      }
+    }
+    S.batch[batchKey] = done + next.length;
+    var moreId = 'more:' + batchKey, left = list.length - S.batch[batchKey];
+    if (left > 0) {
+      var lbl = '+' + Math.min(step, left) + ' more';
+      if (!shown(moreId)) {
+        S.byId[moreId] = { id: moreId, kind: 'more', label: lbl, title: left + ' more regions', batchKey: batchKey, why: why,
+                           list: list, attached: attached, step: step };
+        addReason(moreId, why);
+        S.nodes.add(visNode(S.byId[moreId], attached[0]));
+        addEdge({ id: 'h:' + attached[0] + '|' + moreId, from: attached[0], to: moreId, kind: 'has', dashes: true });
+      } else {
+        S.nodes.update({ id: moreId, label: lbl, title: left + ' more regions' });
+      }
+    } else if (shown(moreId)) {
+      removeNode(moreId);
+    }
+  }
+
+  function collapse(id) {
+    delete S.expanded[id];
+    var ids = S.nodes.getIds();
+    for (var i = 0; i < ids.length; i++) {
+      var nid = ids[i], rs = S.reasons[nid];
+      if (!rs || !rs[id]) { continue; }
+      delete rs[id];
+      if (Object.keys(rs).length === 0 && !S.expanded[nid]) {
+        removeNode(nid);
+        var n = S.byId[nid];
+        if (n && n.kind === 'more') { delete S.batch[n.batchKey]; }
+      }
+    }
+    var keys = Object.keys(S.batch);
+    for (var k = 0; k < keys.length; k++) { if (keys[k] === id || keys[k].indexOf(id + '|') === 0) { delete S.batch[keys[k]]; } }
+  }
+
+  function expandNode(id) {
+    var n = S.byId[id];
+    if (!n) { return; }
+    if (S.expanded[id]) { collapse(id); return; }
+    S.expanded[id] = true;
+    var es = S.graph.edges, i;
+    if (n.kind === 'class') {
+      for (i = 0; i < es.length; i++) { if (es[i].kind === 'usage' && es[i].from === id) { showNode(es[i].to, id, id); } }
+    } else if (n.kind === 'motif') {
+      for (i = 0; i < es.length; i++) {
+        if (es[i].kind === 'co' && (es[i].from === id || es[i].to === id)) { showNode(es[i].from === id ? es[i].to : es[i].from, id, id); }
+      }
+      var sets = S.graph.sets;
+      for (i = 0; i < sets.length; i++) { unfoldRegions(id + '|' + sets[i], id, (n.regions && n.regions[sets[i]]) || [], [id], STEP); }
+    } else if (n.kind === 'more') {
+      delete S.expanded[id];
+      unfoldRegions(n.batchKey, n.why, n.list, n.attached, n.step);
+    }
+    connect();
+  }
+
+  function expandEdge(eid) {
+    var e = S.edgeById[eid];
+    if (!e || e.kind !== 'co') { return; }
+    if (S.expanded[eid]) { collapse(eid); return; }
+    S.expanded[eid] = true;
+    unfoldRegions(eid, eid, e.regions || [], [e.from, e.to], STEP);
+  }
+
+  function viaOf(id) { var rs = S.reasons[id] || {}; var ks = Object.keys(rs).filter(function (k) { return k !== 'start'; }); return ks.length ? ks[0] : null; }
+
+  function onClick(p) {
+    var ev = p.event && p.event.srcEvent, multi = !!(ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey)), last = null;
+    if (p.nodes.length) {
+      var id = p.nodes[0], n = S.byId[id];
+      last = { type: 'node', id: id, kind: n ? n.kind : '', via: viaOf(id) };
+      if (!multi && n && n.kind !== 'region') { expandNode(id); }
+    } else if (p.edges.length) {
+      var eid = p.edges[0], e = S.edgeById[eid];
+      last = { type: 'edge', id: eid, kind: e ? e.kind : '' };
+      if (!multi && e && e.kind === 'co') { expandEdge(eid); }
+    }
+    setValue({ nodes: S.net.getSelectedNodes(), edges: S.net.getSelectedEdges(), last: last });
+  }
+
+  function applyHighlight(ids) {
+    var i, updates = [];
+    for (i = 0; i < S.lit.length; i++) { if (shown(S.lit[i])) { updates.push({ id: S.lit[i], borderWidth: 1, shadow: false }); } }
+    for (i = 0; i < ids.length; i++) { if (shown(ids[i])) { updates.push({ id: ids[i], borderWidth: 4, shadow: { enabled: true, size: 12, color: 'rgba(0,0,0,0.35)' } }); } }
+    if (updates.length) { S.nodes.update(updates); }
+    S.lit = ids.slice();
+  }
+
+  function build(graph) {
+    S.graph = graph; S.byId = {}; S.edgeById = {}; S.expanded = {}; S.reasons = {}; S.batch = {}; S.lit = [];
+    var i;
+    for (i = 0; i < graph.nodes.length; i++) { S.byId[graph.nodes[i].id] = graph.nodes[i]; }
+    for (i = 0; i < graph.edges.length; i++) { S.edgeById[graph.edges[i].id] = graph.edges[i]; }
+    S.nodes = new vis.DataSet([]); S.edges = new vis.DataSet([]);
+    var options = {
+      interaction: { hover: true, multiselect: true, tooltipDelay: 120 },
+      physics: { solver: 'forceAtlas2Based',
+                 forceAtlas2Based: { gravitationalConstant: -45, centralGravity: 0.008, springLength: 120, springConstant: 0.07,
+                                     damping: 0.6, avoidOverlap: 0.4 },
+                 stabilization: { iterations: 150, fit: true }, minVelocity: 0.6 },
+      nodes: { borderWidth: 1 }, edges: { selectionWidth: 2, hoverWidth: 1.5 }, layout: { improvedLayout: false }
+    };
+    if (S.net) { S.net.setData({ nodes: S.nodes, edges: S.edges }); }
+    else { S.net = new vis.Network(document.getElementById('net'), { nodes: S.nodes, edges: S.edges }, options); S.net.on('click', onClick); }
+    for (i = 0; i < graph.start.length; i++) { showNode(graph.start[i], 'start', null); }
+    connect();
+    S.net.fit();
+  }
+
+  function onRender(args) {
+    var h = args.height || 600;
+    document.getElementById('net').style.height = h + 'px';
+    setHeight(h + 4);
+    if (typeof vis === 'undefined') { errBox.textContent = 'The network needs the vis-network script from unpkg.com, which did not load. Is the browser online?'; return; }
+    if (args.version !== S.version && args.graph) { S.version = args.version; build(args.graph); }
+    applyHighlight(args.highlight || []);
+  }
+
+  window.addEventListener('message', function (ev) { var d = ev.data; if (d && d.type === 'streamlit:render') { onRender(d.args || {}); } });
+  send('streamlit:componentReady', { apiVersion: 1 });
+  setHeight(604);
+})();
+</script>
+</body>
+</html>

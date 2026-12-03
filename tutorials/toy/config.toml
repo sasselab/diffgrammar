@@ -1,0 +1,52 @@
+# The toy tutorial: a model with a known grammar (diffgrammar.toy) and regions made for it, so every output can be
+# checked against what was planted. Runs on a CPU in about a minute. tutorial.ipynb walks through it step by step;
+# from the command line, in this folder:
+#
+#   python -c "from diffgrammar import toy; toy.make_data('data')"
+#   diffgrammar pipeline config.toml
+#   diffgrammar view
+#
+# Relative paths are resolved against this file's folder. Every setting not written here keeps its default
+# (docs/config.md lists them all); [seqlets] and [cluster] are left out, so the seqlet cut is calibrated on this run.
+
+[run]
+name = "toy"
+out_dir = "results"
+device = "cpu"
+
+# The model, the regions to choose from, and the two conditions as the model's output tracks.
+[attribute]
+predictor = "diffgrammar.toy:make_predictor"   # a function returning the model wrapped as a TorchEnsemble
+regions = "data/regions.csv"        # chrom, start, end, and the measured value of each track (columns A and B)
+genome = "data/genome.fa"
+seq_len = 200                       # the model's input length; each region is centred in it
+a = ["A"]                           # condition A: these output tracks, averaged when there are several
+b = ["B"]                           # condition B
+label_a = "A"
+label_b = "B"
+transform = "identity"              # the toy outputs signal directly; a model of logits takes "sigmoid"
+holdout_chroms = ["chr3", "chr4"]   # only regions the model never trained on (here two of four chromosomes)
+n_steps = 64                        # integration steps; every run checks them against twice as many
+lfc = 1.0                           # keep regions whose measured log2((B + 1) / (A + 1)) is at least 1 in size
+min_pred_frac = 0.4                 # and whose predicted difference has that sign and at least 0.4 of its size
+
+# The figures: the two region sets in the order A, B, their labels and the colours of the two conditions.
+[report]
+min_cluster_size = 10               # clusters with fewer seqlets are left out of the report figures
+sets = ["A_high", "B_high"]
+set_labels = { A_high = "A-high", B_high = "B-high" }
+color_a = "#4477AA"
+color_b = "#CC6677"
+
+# The pairs to marginalize, as [anchor, partner], and each motif's sequence (IUPAC). FOXA with HNF4 is the planted
+# cooperation (in B only); FOXA with FOXA and GATA with the E-box are additive in the model: the controls.
+[marginalize]
+pairs = [["FOXA", "HNF4"], ["FOXA", "FOXA"], ["GATA", "EBOX"]]
+scans = ["line", "heatmap"]         # line: the partner at every spacing; heatmap: both motifs moved independently
+backgrounds = { n_genome = 50 }     # dinucleotide-shuffled genome windows to insert into (default 100)
+
+[marginalize.motifs]
+GATA = "CTTATCT"                    # MA0036.4 GATA2
+FOXA = "GTAAACAT"                   # MA0148.5 FOXA1
+HNF4 = "CAAAGTCCA"                  # MA0114.5 HNF4A
+EBOX = "GTCACGTGAC"                 # MA0526.5 USF2

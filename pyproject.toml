@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diffgrammar"
+version = "0.1.0"
+description = "Differential motif grammar from sequence-to-function models: attributions of two conditions, contrast seqlets, clustering, JASPAR subfamilies and the cooperativity of motif pairs by in silico marginalization."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["genomics", "deep learning", "interpretability", "motifs", "attribution", "sequence-to-function"]
+authors = [{ name = "Eleni Mourouzidou" }]
+dependencies = [
+    "numpy>=1.26,<2",
+    "scipy>=1.11",
+    "pandas>=2.2,<3",
+    "scikit-learn>=1.5",
+    "matplotlib>=3.9",
+    "logomaker>=0.8",
+    "pyarrow>=17,<20",
+    "requests",
+    "pyfaidx>=0.8",
+    "torch>=2.4",
+    "tangermeme>=1.0",
+    "memelite>=0.5",
+    "tomli>=2; python_version < '3.11'",
+]
+
+[project.urls]
+Repository = "https://github.com/sasselab/diffgrammar"
+
+[project.optional-dependencies]
+# diffgrammar view: a finished run in the browser
+view = ["streamlit>=1.66"]
+# the tutorial notebooks
+notebooks = ["ipykernel", "nbconvert"]
+test = ["pytest>=8"]
+# gReLU model-zoo models (marginalize.predictor.grelu_zoo) and the HepG2 vs K562 tutorial; 1.0.10 runs with numpy < 2
+grelu = ["grelu==1.0.10"]
+
+[project.scripts]
+diffgrammar = "diffgrammar.cli:main"
+
+[tool.setuptools.package-data]
+diffgrammar = ["view/network/*.html", "view/tracks/*.html"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "golden: compares against stored outputs of an existing project; skipped when that data is absent",
+    "gpu: needs a CUDA device",
+]
