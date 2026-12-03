@@ -1805,7 +1805,8 @@ def spacing_view(a: str, p: str, pairs: list):
                                                 color=color),
             base.mark_line(strokeWidth=1.4).encode(y=alt.Y('cooperativity:Q', scale=y), color=color),
             base.mark_point(opacity=0, size=60).encode(y=alt.Y('cooperativity:Q', scale=y), tooltip=tips),
-            _zero()).properties(title=cs, height=260).interactive(bind_y=False)
+            _zero()).properties(title=alt.Title(cs, anchor='start', offset=6), height=260,
+                         padding={'top': 14, 'left': 4, 'right': 4, 'bottom': 4}).interactive(bind_y=False)
         col.altair_chart(chart, width='stretch')
 
     terms = V.spacing_terms(an, a, p)
@@ -1825,7 +1826,8 @@ def spacing_view(a: str, p: str, pairs: list):
                                       legend=None),
             tooltip=['term:N', 'spacing:Q', alt.Tooltip('value:Q', format='.3f'), alt.Tooltip('sem:Q', title='SEM',
                                                                                            format='.3f')],
-        ).properties(title=cs, height=260).interactive(bind_y=False)
+        ).properties(title=alt.Title(cs, anchor='start', offset=6), height=260,
+                         padding={'top': 14, 'left': 4, 'right': 4, 'bottom': 4}).interactive(bind_y=False)
         col.altair_chart(chart, width='stretch')
 
 

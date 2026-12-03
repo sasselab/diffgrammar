@@ -59,7 +59,7 @@ view of a large run spends seconds to minutes on permutations; later views read 
 
 ### Pair effects
 
-![Pair effects page: a pair's cooperativity against spacing in both conditions, and over both offsets as heatmaps](images/viewer_pair_effects.png)
+![Pair effects page: a pair's cooperativity against spacing in each condition and their difference, and the predictions it is built from](images/viewer_pair_effects.png)
 
 Shown when the run has `marginalize` or `pair-regression` outputs. With `marginalize`: choose a pair by its two
 motifs to see its cooperativity, and the predictions it is built from (both motifs, each alone, the additive

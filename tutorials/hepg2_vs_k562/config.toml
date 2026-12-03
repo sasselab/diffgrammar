@@ -11,7 +11,7 @@
 # (docs/config.md).
 
 [run]
-name = "hepg2_vs_k562"
+name = "HepG2_vs_K562"
 out_dir = "results"
 device = "cuda"
 
