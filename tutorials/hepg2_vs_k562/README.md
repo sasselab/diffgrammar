@@ -5,13 +5,16 @@ config, then seqlets, clusters, JASPAR subfamilies, the report, and the marginal
 
 | Path | Contents | In git |
 |---|---|---|
-| `tutorial.ipynb` | the run step by step, executed | yes |
+| `tutorial.ipynb` | the comparison step by step, executed | yes |
 | `config.toml` | the two conditions, region selection, integration steps, report settings, the pairs to marginalize | yes |
+| `single_tracks.ipynb` | HepG2 and K562 each on its own, set next to the comparison, executed | yes |
+| `config_single.toml` | the same model and pairs as single-track runs | yes |
 | `prepare_data.py` | the region table with measured labels, and the held-out chromosomes with their evidence | yes |
 | `data/hg38.fa` | the hg38 genome, linked or copied by you, with its `.fai` | no |
 | `data/regions.csv`, `data/holdout.json` | written by `prepare_data.py` | no |
 | `data/attributions/` | written by the attribute step | no |
 | `results/` | the other steps' outputs | no |
+| `data/attributions_single/`, `results_single/` | the single-track runs, one folder per cell line | no |
 
 ## Running it
 
@@ -70,6 +73,25 @@ The seqlet cut calibrates to 3.1% of each region's budget. 4,151 seqlets on the 
 
 Of the five marginalized pairs, HNF4A with FOXA2 and CEBPB with FOXA2 are more than additive in HepG2 when the sites
 are close, and GATA with AP-1 in K562 within about 30 bp; the notebook shows each pair in both cell lines.
+
+## Each cell line on its own
+
+`single_tracks.ipynb` runs HepG2 and K562 as single-track runs: the regions labelled and predicted accessible in each
+cell line, 2,000 drawn at random from about 4,000, attributed for that cell line alone (about 12 minutes each).
+Nothing is compared, so motifs that act alike in both stay in:
+
+| Motif | HepG2 alone | K562 alone | HepG2-high | K562-high |
+|---|---|---|---|---|
+| CTCF | 25.5 | 34.6 | 0 | 0 |
+| HNF4 (NR2) | 18.3 | 0.8 | 26.8 | 1.0 |
+| GATA | 0.8 | 14.5 | 0.6 | 55.7 |
+| KLF / SP | 0 | 10.0 | 0.2 | 16.7 |
+| ETS | 4.2 | 5.1 | 0.6 | 3.2 |
+| E2F | 2.1 | 1.8 | 0 | 0 |
+
+Percent of each set's regions; the last two columns are the comparison's classes. CTCF is the most common motif in
+both cell lines and never separates them. The cooperativity of the five pairs in each cell line equals what the
+comparison reports for that cell line.
 
 ## Caveats
 

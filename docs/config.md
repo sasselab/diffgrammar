@@ -129,6 +129,9 @@ diffgrammar pipeline config.toml --track HepG2   # one
 diffgrammar view config.toml --track HepG2       # same as: diffgrammar view results/HepG2/config.toml
 ```
 
+Two examples: `tutorials/toy/single_tracks.ipynb` on the toy, and `tutorials/hepg2_vs_k562/single_tracks.ipynb` on a
+public gReLU model, next to the comparison of the same cell lines.
+
 In a single-track run, seqlets are called on the track's own attribution, the cut is calibrated on it, and a
 seqlet's sign says whether the motif raises (+1) or lowers (−1) the track. With attributions made elsewhere, a contrast
 with `b` and no `a` is such a run:

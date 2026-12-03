@@ -1,0 +1,47 @@
+# HepG2 and K562 each on their own: what the model reads for each cell line, without comparing them. The same model,
+# regions and genome as config.toml (run prepare_data.py first); single_tracks.ipynb walks through it. In this folder:
+#
+#   diffgrammar pipeline config_single.toml                # every track, each in results_single/<track>
+#   diffgrammar pipeline config_single.toml --track HepG2  # one of them
+#   diffgrammar view config_single.toml --track HepG2      # or: diffgrammar view results_single/HepG2/config.toml
+#
+# Relative paths are resolved against this file's folder; settings not written here keep their defaults.
+
+[run]
+name = "hepg2_k562_single"
+out_dir = "results_single"
+device = "cuda"
+
+[attribute]
+predictor = "diffgrammar.marginalize.predictor:grelu_zoo"
+predictor_kwargs = { project = "binary_atac_cell_lines", batch_size = 512 }
+regions = "data/regions.csv"
+genome = "data/hg38.fa"
+seq_len = 200
+tracks = ["HepG2", "K562"]          # each its own run
+transform = "sigmoid"               # the attributed target is the predicted probability
+holdout_chroms = ["chr10", "chr11"]
+n_steps = 2000                      # as in config.toml: this model needs 2,000 integration steps
+batch_regions = 32
+min_signal = 0.5                    # the region is labelled accessible (specific) in the cell line
+min_pred = 0.5                      # and the model predicts it, probability at least 0.5
+n_max = 2000                        # at most 2,000 of the about 4,000 such regions per cell line, drawn at random
+out_dir = "data/attributions_single"
+
+[report]
+min_cluster_size = 10
+
+# The pairs of config.toml, read in each cell line on its own. The two tracks share one prediction store.
+[marginalize]
+pairs = [["HNF4A", "FOXA2"], ["HNF1A", "FOXA2"], ["CEBPB", "FOXA2"], ["GATA", "AP1"], ["GATA", "KLF1"]]
+scans = ["line", "heatmap"]
+prediction_space = "logit"
+
+[marginalize.motifs]
+HNF4A = "RGTCCAAAGGTCA"             # MA1494.2
+FOXA2 = "GTAAACA"                   # MA0047.4
+HNF1A = "RTTAATNATTAAC"             # MA0046.3
+CEBPB = "ATTGCGCAAT"                # MA0466.4
+GATA = "TTATCW"                     # the GATA half of GATA1::TAL1, MA0140.3
+AP1 = "RTGACTCA"                    # FOSL2, MA0478.2
+KLF1 = "GGGYGGGG"                   # MA0493.3

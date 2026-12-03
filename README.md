@@ -117,6 +117,7 @@ A seqlet then raises or lowers its track. See "Single-track runs" in `docs/confi
 | [`tutorials/toy`](tutorials/toy/tutorial.ipynb) | every step on a toy model with a planted grammar, each output checked against the answer | a CPU, about a minute |
 | [`tutorials/toy/single_tracks`](tutorials/toy/single_tracks.ipynb) | the same toy as two single-track runs: what the model uses for each output on its own | a CPU, about a minute |
 | [`tutorials/hepg2_vs_k562`](tutorials/hepg2_vs_k562/README.md) | the same steps on a public gReLU model-zoo classifier, HepG2 against K562 accessibility | a GPU and the hg38 genome |
+| [`tutorials/hepg2_vs_k562/single_tracks`](tutorials/hepg2_vs_k562/single_tracks.ipynb) | HepG2 and K562 each on its own with the same model, next to the comparison: what each cell line uses, shared motifs such as CTCF included | a GPU and the hg38 genome |
 | [`tutorials/decima`](tutorials/decima/README.md) | a gene-expression model with 524 kb inputs (Decima), lung against heart macrophages, attributions made in the model's own environment | a GPU and a decima environment |
 
 Start with the toy: it is the step-by-step guide, and its answers are known.
