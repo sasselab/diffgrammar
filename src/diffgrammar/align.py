@@ -25,7 +25,8 @@ drg_tools still hold: the same windows, the same r, the same tie rules (the firs
 only when strictly better). Differences: r is kept in float64 (drg_tools stored it in float32, which moves the
 p-value of near-identical matrices, r close to 1, by up to a factor of about three, all of them far below any cut);
 exact ties between two alignments, common among palindromic JASPAR matrices, can fall to the other alignment through
-rounding; and only the two correlation metrics exist. drg_tools computed on the CPU whatever device it was given;
+rounding; r = -1 gives a finite distance (drg_tools returns NaN there, its guard covering only r = +1); and only the
+two correlation metrics exist. drg_tools computed on the CPU whatever device it was given;
 `device` here is where the arithmetic runs, in float64 either way.
 """
 from __future__ import annotations
