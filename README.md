@@ -1,7 +1,7 @@
-<h1>
+<h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/logo-dark.svg">
-    <img alt="diffgrammar" src="https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/logo.svg" height="48">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/images/logo-dark.png">
+    <img alt="diffgrammar" src="https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/images/logo.png" width="360">
   </picture>
 </h1>
 
