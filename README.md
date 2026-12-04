@@ -1,4 +1,9 @@
-# diffgrammar
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/logo-dark.svg">
+    <img alt="diffgrammar" src="https://raw.githubusercontent.com/sasselab/diffgrammar/main/docs/logo.svg" height="48">
+  </picture>
+</h1>
 
 Differential motif grammar from sequence-to-function models. Give diffgrammar a trained model and two conditions (two
 cell types, two genotypes, two groups of output tracks). It picks the regions the model separates between them,
