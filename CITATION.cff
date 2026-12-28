@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: diffgrammar
+type: software
+version: 0.1.1
+authors:
+  - family-names: Mourouzidou
+    given-names: Eleni
+    orcid: "https://orcid.org/0009-0005-6633-9781"
+    affiliation: "Heidelberg University, Center for Molecular Biology (ZMBH), DKFZ-ZMBH Alliance, and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
+  - family-names: Sasse
+    given-names: Alexander
+    orcid: "https://orcid.org/0000-0001-7031-8848"
+    affiliation: "Heidelberg University, Center for Molecular Biology (ZMBH), DKFZ-ZMBH Alliance, and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
+license: MIT
+repository-code: "https://github.com/sasselab/diffgrammar"
+url: "https://github.com/sasselab/diffgrammar"
+abstract: >-
+  Differential motif grammar from sequence-to-function models: attributions of
+  two conditions, contrast seqlets, clustering, JASPAR subfamilies and the
+  cooperativity of motif pairs by in silico marginalization.
+keywords:
+  - genomics
+  - deep learning
+  - interpretability
+  - motifs
+  - attribution
+  - sequence-to-function

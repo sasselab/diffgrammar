@@ -4,6 +4,13 @@ Versions follow [semantic versioning](https://semver.org): a minor release (0.x.
 patch release (0.x.y) fixes or speeds up without changing results. Each entry says which outputs change and whether
 finished runs should be rerun.
 
+## 0.1.1
+
+No outputs change; finished runs need no rerun.
+
+- Citation metadata (`CITATION.cff`, `.zenodo.json`) so that GitHub releases are archived on Zenodo with a DOI.
+- README: the logo and the PyPI install instructions.
+
 ## 0.1.0
 
 First public release.

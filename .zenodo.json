@@ -1,0 +1,38 @@
+{
+    "title": "diffgrammar",
+    "description": "Differential motif grammar from sequence-to-function models: attributions of two conditions, contrast seqlets, clustering, JASPAR subfamilies and the cooperativity of motif pairs by in silico marginalization.",
+    "upload_type": "software",
+    "license": "MIT",
+    "creators": [
+        {
+            "name": "Mourouzidou, Eleni",
+            "orcid": "0009-0005-6633-9781",
+            "affiliation": "Heidelberg University, Center for Molecular Biology (ZMBH), DKFZ-ZMBH Alliance, and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
+        },
+        {
+            "name": "Sasse, Alexander",
+            "orcid": "0000-0001-7031-8848",
+            "affiliation": "Heidelberg University, Center for Molecular Biology (ZMBH), DKFZ-ZMBH Alliance, and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
+        }
+    ],
+    "keywords": [
+        "genomics",
+        "deep learning",
+        "interpretability",
+        "motifs",
+        "attribution",
+        "sequence-to-function"
+    ],
+    "related_identifiers": [
+        {
+            "identifier": "https://github.com/sasselab/diffgrammar",
+            "relation": "isSupplementTo",
+            "scheme": "url"
+        },
+        {
+            "identifier": "https://pypi.org/project/diffgrammar/",
+            "relation": "isIdenticalTo",
+            "scheme": "url"
+        }
+    ]
+}
