@@ -5,6 +5,11 @@
   </picture>
 </h1>
 
+<p align="center">
+  <a href="https://doi.org/10.5281/zenodo.25749355"><img alt="DOI" src="https://zenodo.org/badge/DOI/10.5281/zenodo.25749355.svg"></a>
+  <a href="https://pypi.org/project/diffgrammar/"><img alt="PyPI" src="https://img.shields.io/pypi/v/diffgrammar"></a>
+</p>
+
 Differential motif grammar from sequence-to-function models. Give diffgrammar a trained model and two conditions (two
 cell types, two genotypes, two groups of output tracks). It picks the regions the model separates between them,
 attributes each condition, finds the motif instances that drive the difference, groups them into motifs and JASPAR
@@ -165,6 +170,23 @@ The tests run on synthetic data, without project files or a GPU: the attribution
 selection, seqlet calling and calibration, clustering, marginalization (a linear model is exactly additive, a planted
 interaction is recovered in the right condition), the whole pipeline on a toy model, and every viewer page rendered
 headless.
+
+## Cite
+
+diffgrammar is archived on Zenodo. The concept DOI [10.5281/zenodo.25749355](https://doi.org/10.5281/zenodo.25749355)
+always resolves to the latest version; each release also has its own DOI (0.1.1:
+[10.5281/zenodo.25749356](https://doi.org/10.5281/zenodo.25749356)). GitHub's "Cite this repository" button gives
+the citation in APA and BibTeX from `CITATION.cff`.
+
+```bibtex
+@software{diffgrammar,
+  author  = {Mourouzidou, Eleni and Sasse, Alexander},
+  title   = {diffgrammar},
+  year    = {2026},
+  doi     = {10.5281/zenodo.25749355},
+  url     = {https://github.com/sasselab/diffgrammar}
+}
+```
 
 ## License
 

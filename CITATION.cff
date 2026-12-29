@@ -3,6 +3,14 @@ message: "If you use this software, please cite it using these metadata."
 title: diffgrammar
 type: software
 version: 0.1.1
+doi: 10.5281/zenodo.25749355
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25749355
+    description: "Concept DOI: resolves to the latest version."
+  - type: doi
+    value: 10.5281/zenodo.25749356
+    description: "Version 0.1.1."
 authors:
   - family-names: Mourouzidou
     given-names: Eleni
