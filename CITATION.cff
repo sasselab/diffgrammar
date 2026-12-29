@@ -15,11 +15,11 @@ authors:
   - family-names: Mourouzidou
     given-names: Eleni
     orcid: "https://orcid.org/0009-0005-6633-9781"
-    affiliation: "Heidelberg University, Center for Molecular Biology (ZMBH), DKFZ-ZMBH Alliance, and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
+    affiliation: "Heidelberg University, Center for Molecular Biology (ZMBH), and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
   - family-names: Sasse
     given-names: Alexander
     orcid: "https://orcid.org/0000-0001-7031-8848"
-    affiliation: "Heidelberg University, Center for Molecular Biology (ZMBH), DKFZ-ZMBH Alliance, and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
+    affiliation: "Heidelberg University, Center for Molecular Biology (ZMBH), and Interdisciplinary Center for Scientific Computing (IWR), Heidelberg, Germany"
 license: MIT
 repository-code: "https://github.com/sasselab/diffgrammar"
 url: "https://github.com/sasselab/diffgrammar"
